@@ -1,0 +1,45 @@
+package io.indusy55.pnixgene.app
+
+import android.content.SharedPreferences
+import io.indusy55.pnixgene.core.model.LaunchMode
+import io.indusy55.pnixgene.core.session.WindowSlots
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Thin SharedPreferences wrapper exposing observable settings used across the UI. */
+class SettingsStore(private val prefs: SharedPreferences) {
+  private val _launchMode =
+    MutableStateFlow(
+      runCatching { LaunchMode.valueOf(prefs.getString(KEY_LAUNCH_MODE, LaunchMode.SINGLE_APP.name).orEmpty()) }
+        .getOrDefault(LaunchMode.SINGLE_APP),
+    )
+  val launchMode: StateFlow<LaunchMode> = _launchMode.asStateFlow()
+
+  private val _audioEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUDIO_ENABLED, true))
+  val audioEnabled: StateFlow<Boolean> = _audioEnabled.asStateFlow()
+
+  fun setLaunchMode(mode: LaunchMode) {
+    prefs.edit().putString(KEY_LAUNCH_MODE, mode.name).apply()
+    _launchMode.value = mode
+  }
+
+  fun setAudioBridgeEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_AUDIO_ENABLED, enabled).apply()
+    _audioEnabled.value = enabled
+  }
+
+  /** Reserves the next multi-window slot (1..4) across all app processes. */
+  @Synchronized
+  fun allocateWindowSlot(): Int {
+    val sequence = prefs.getLong(KEY_WINDOW_SEQUENCE, 0L)
+    prefs.edit().putLong(KEY_WINDOW_SEQUENCE, sequence + 1L).commit()
+    return WindowSlots.slotForLaunch(sequence)
+  }
+
+  private companion object {
+    const val KEY_LAUNCH_MODE = "launch_mode"
+    const val KEY_AUDIO_ENABLED = "audio_bridge_enabled"
+    const val KEY_WINDOW_SEQUENCE = "multi_window_sequence"
+  }
+}

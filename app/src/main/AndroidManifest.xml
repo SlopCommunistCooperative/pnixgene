@@ -1,22 +1,100 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
     <application
+        android:name=".PnixgeneApp"
         android:allowBackup="true"
+        android:autoRemoveFromRecents="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:resizeableActivity="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:windowSoftInputMode="adjustResize"
         android:theme="@style/Theme.Pnixgene">
+
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".bridge.BridgeService"
+            android:exported="false" />
+
+        <!-- Base class for multi-window slots. Each slot runs in its own process because the
+             wlroots-backed Wayland compositor holds one native instance per process. -->
+        <activity
+            android:name=".window.AppWindowActivity"
+            android:autoRemoveFromRecents="false"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot1Activity"
+            android:autoRemoveFromRecents="false"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":win1"
+            android:resizeableActivity="true"
+            android:taskAffinity="io.indusy55.pnixgene.slot1"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot2Activity"
+            android:autoRemoveFromRecents="false"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":win2"
+            android:resizeableActivity="true"
+            android:taskAffinity="io.indusy55.pnixgene.slot2"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot3Activity"
+            android:autoRemoveFromRecents="false"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":win3"
+            android:resizeableActivity="true"
+            android:taskAffinity="io.indusy55.pnixgene.slot3"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot4Activity"
+            android:autoRemoveFromRecents="false"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":win4"
+            android:resizeableActivity="true"
+            android:taskAffinity="io.indusy55.pnixgene.slot4"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".shortcut.ShortcutLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Pnixgene.Shortcut" />
     </application>
 
 </manifest>

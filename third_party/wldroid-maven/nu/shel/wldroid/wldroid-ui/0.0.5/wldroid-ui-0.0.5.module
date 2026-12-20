@@ -1,0 +1,236 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "nu.shel.wldroid",
+    "module": "wldroid-ui",
+    "version": "0.0.5",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-compositor",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-proot",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-virgl",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-shims",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-ui-0.0.5.aar",
+          "url": "wldroid-ui-0.0.5.aar",
+          "size": 234766,
+          "sha512": "05f456d5f0f8b692af5be5217d955a570aac4ae5b1d14ae42d0f1fd64bebce394b0711ee4c0775bba1c4fd7319845e23d6ac18e5a530b25c31ab25ff94b78bfd",
+          "sha256": "692c38ffc560d4cb8468367949031fbe79541713e08d35d848e66f63da046351",
+          "sha1": "dca04bc53d6601343cc397452a77a00bbd7aaa31",
+          "md5": "d15ae4b2aec4c60f5efaba2e2f3a0a80"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.compose",
+          "module": "compose-bom",
+          "version": {
+            "requires": "2024.12.01"
+          },
+          "attributes": {
+            "org.gradle.category": "platform"
+          }
+        },
+        {
+          "group": "androidx.compose.material3",
+          "module": "material3"
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui"
+        },
+        {
+          "group": "androidx.compose.ui",
+          "module": "ui-tooling-preview"
+        },
+        {
+          "group": "androidx.activity",
+          "module": "activity-compose",
+          "version": {
+            "requires": "1.9.3"
+          }
+        },
+        {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-runtime-compose",
+          "version": {
+            "requires": "2.8.7"
+          }
+        },
+        {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-viewmodel-compose",
+          "version": {
+            "requires": "2.8.7"
+          }
+        },
+        {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-runtime-ktx",
+          "version": {
+            "requires": "2.8.7"
+          }
+        },
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-compositor",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-proot",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-virgl",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "nu.shel.wldroid",
+          "module": "wldroid-shims",
+          "version": {
+            "requires": "0.0.5"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-ui-0.0.5.aar",
+          "url": "wldroid-ui-0.0.5.aar",
+          "size": 234766,
+          "sha512": "05f456d5f0f8b692af5be5217d955a570aac4ae5b1d14ae42d0f1fd64bebce394b0711ee4c0775bba1c4fd7319845e23d6ac18e5a530b25c31ab25ff94b78bfd",
+          "sha256": "692c38ffc560d4cb8468367949031fbe79541713e08d35d848e66f63da046351",
+          "sha1": "dca04bc53d6601343cc397452a77a00bbd7aaa31",
+          "md5": "d15ae4b2aec4c60f5efaba2e2f3a0a80"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-ui-0.0.5-sources.jar",
+          "url": "wldroid-ui-0.0.5-sources.jar",
+          "size": 25637,
+          "sha512": "3a9475d4b7935654600e88a72764653a16b8e1204e872af96ca66b189cf8b37ad51e46d2daa6eee67c9c5ad4072836cb1348016f1e65b9994a2b49075bc833c0",
+          "sha256": "d23b69113b0ed9d3402d7eb1ad6673bf907f302b8673bed0f4364ce27e07f38d",
+          "sha1": "02721665f8716b2697684f5f828ec40c6f73775a",
+          "md5": "6ed86fffd1e8634c112bd405b11f6b90"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-ui-0.0.5-javadoc.jar",
+          "url": "wldroid-ui-0.0.5-javadoc.jar",
+          "size": 374208,
+          "sha512": "563591b4a1c6ffe542ce2b7ab4b1a153850ec1e099641c6b0595783eb6fafb2a385aa90727cba8974bcdad5ae874346b5acc24820fe19e5a434d7d802e504ef9",
+          "sha256": "803221ca46adcab8c796d45ef553ebb8570bcdfa808b09ecdfbdd6dd81044982",
+          "sha1": "c0bba31d8ac6491ee3fc509d8acab76cd0b7d590",
+          "md5": "4479e758386c9ae531791f808bd71b27"
+        }
+      ]
+    }
+  ]
+}

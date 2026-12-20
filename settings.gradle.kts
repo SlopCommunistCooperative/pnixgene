@@ -23,6 +23,11 @@ dependencyResolutionManagement {
       }
     }
     mavenCentral()
+    maven {
+      name = "WLDroidLocal"
+      url = file("third_party/wldroid-maven").toURI()
+      content { includeGroup("nu.shel.wldroid") }
+    }
   }
 }
 
