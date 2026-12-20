@@ -165,7 +165,7 @@ fun EnvironmentDetailScreen(
           }
           Spacer(Modifier.width(8.dp))
           MonogramBadge(
-            name = "D13",
+            name = "D",
             seed = environment.id,
             accentOverride = PnixColors.Debian,
             size = 46.dp,
@@ -186,11 +186,6 @@ fun EnvironmentDetailScreen(
             text = stringResource(R.string.environment_detail_open_terminal),
             onClick = onOpenTerminal,
             icon = PnixIcons.Terminal,
-          )
-          PnixPillButton(
-            text = stringResource(R.string.environment_detail_health_recheck),
-            onClick = onRunHealthCheck,
-            icon = PnixIcons.Refresh,
           )
         }
 
@@ -278,25 +273,25 @@ fun EnvironmentDetailScreen(
       if (confirmDelete) {
         AlertDialog(
           onDismissRequest = { confirmDelete = false },
-          containerColor = PnixColors.Surface,
-          titleContentColor = PnixColors.Text,
-          textContentColor = PnixColors.Muted,
           title = { Text(stringResource(R.string.environment_remove_title, environment.name)) },
           text = { Text(stringResource(R.string.environment_remove_body)) },
           confirmButton = {
-            Button(
+            TextButton(
               onClick = {
                 confirmDelete = false
                 onDelete()
               },
-              colors = ButtonDefaults.buttonColors(containerColor = PnixColors.Coral, contentColor = Color(0xFF3D040D)),
+              colors =
+                ButtonDefaults.textButtonColors(
+                  contentColor = MaterialTheme.colorScheme.error,
+                ),
             ) {
               Text(stringResource(R.string.action_remove))
             }
           },
           dismissButton = {
             TextButton(onClick = { confirmDelete = false }) {
-              Text(stringResource(R.string.action_cancel), color = PnixColors.Muted)
+              Text(stringResource(R.string.action_cancel))
             }
           },
         )
@@ -570,7 +565,6 @@ private fun HealthFindingRow(
           onClick = onRepair,
           icon = PnixIcons.Build,
           enabled = !repairingDisabled,
-          accent = PnixColors.Mint,
         )
       }
     }
@@ -581,7 +575,7 @@ private fun HealthFindingRow(
 @Preview(name = "Tablet", widthDp = 1100, heightDp = 1000, showBackground = true)
 @Composable
 private fun EnvironmentDetailPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     EnvironmentDetailScreen(
       environment = Samples.environment,
       report = Samples.health,

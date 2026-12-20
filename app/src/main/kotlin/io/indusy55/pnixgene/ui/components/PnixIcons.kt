@@ -143,6 +143,9 @@ private fun filled(name: String, pathData: String): ImageVector =
 /** Pnixgene double-helix mark used in the hero and navigation headers. */
 @Composable
 fun PnixLogo(modifier: Modifier = Modifier, size: Dp = 40.dp) {
+  val mint = PnixColors.Mint
+  val cyan = PnixColors.Cyan
+  val amber = PnixColors.Amber
   Canvas(modifier = modifier.size(size)) {
     val w = this.size.width
     val h = this.size.height
@@ -157,8 +160,8 @@ fun PnixLogo(modifier: Modifier = Modifier, size: Dp = 40.dp) {
         moveTo(w * 0.66f, h * 0.08f)
         cubicTo(w * -0.02f, h * 0.26f, w * 1.02f, h * 0.74f, w * 0.34f, h * 0.92f)
       }
-    drawPath(strandA, color = PnixColors.Mint, style = stroke)
-    drawPath(strandB, color = PnixColors.Cyan, style = stroke)
-    drawCircle(PnixColors.Amber, radius = w * 0.06f, center = Offset(w * 0.5f, h * 0.5f))
+    drawPath(strandA, color = mint, style = stroke)
+    drawPath(strandB, color = cyan, style = stroke)
+    drawCircle(amber, radius = w * 0.06f, center = Offset(w * 0.5f, h * 0.5f))
   }
 }

@@ -4,6 +4,7 @@ package io.indusy55.pnixgene.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -339,7 +341,7 @@ private fun EnvironmentOverviewCard(
   PnixCard(modifier = Modifier.fillMaxWidth(), borderColor = PnixColors.Debian.copy(alpha = 0.26f)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       MonogramBadge(
-        name = "D13",
+        name = "D",
         seed = environment.id,
         accentOverride = PnixColors.Debian,
         size = 50.dp,
@@ -437,26 +439,7 @@ private fun LaunchModeCard(
         color = if (selected) PnixColors.Mint else PnixColors.Text,
         modifier = Modifier.weight(1f),
       )
-      Box(
-        modifier =
-          Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(if (selected) PnixColors.Mint else PnixColors.SurfaceHigh)
-            .then(
-              if (selected) Modifier else Modifier.padding(1.dp),
-            ),
-        contentAlignment = Alignment.Center,
-      ) {
-        if (selected) {
-          Icon(
-            imageVector = PnixIcons.Check,
-            contentDescription = null,
-            tint = PnixColors.Ink,
-            modifier = Modifier.size(12.dp),
-          )
-        }
-      }
+      RadioButton(selected = selected, onClick = null)
     }
     Spacer(Modifier.height(8.dp))
     Text(text = body, style = MaterialTheme.typography.bodySmall, color = PnixColors.Muted)
@@ -642,12 +625,12 @@ private fun RuntimeStackCard() {
       Triple(
         stringResource(R.string.overview_stack_audio_label),
         stringResource(R.string.overview_stack_audio_value),
-        Color(0xFFFF9D7A),
+        PnixColors.Amber,
       ),
       Triple(
         stringResource(R.string.overview_stack_xdg_label),
         stringResource(R.string.overview_stack_xdg_value),
-        Color(0xFFC59BFF),
+        PnixColors.Cyan,
       ),
     )
   PnixCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
@@ -680,7 +663,31 @@ private fun RuntimeStackCard() {
 @Preview(name = "Tablet", widthDp = 1100, heightDp = 900, showBackground = true)
 @Composable
 private fun OverviewScreenPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
+    OverviewScreen(
+      environments = listOf(Samples.environment),
+      catalog = CatalogUiState(envId = Samples.environment.id, entries = Samples.entries, hasScanned = true),
+      launchMode = LaunchMode.SINGLE_APP,
+      healthReports = mapOf(Samples.environment.id to Samples.health),
+      bridgeStatus = BridgeStatus(controlActive = true, audioActive = true),
+      installState = InstallState.Idle,
+      installError = null,
+      onInstall = {},
+      onOpenEnvironments = {},
+      onOpenTerminal = {},
+      onOpenWorkbench = {},
+      onOpenHealth = {},
+      onBrowseApps = {},
+      onOpenApp = { _, _ -> },
+      onSetLaunchMode = {},
+    )
+  }
+}
+
+@Preview(name = "Light phone", widthDp = 412, heightDp = 1100, showBackground = true)
+@Composable
+private fun OverviewScreenLightPreview() {
+  PnixgeneTheme(darkTheme = false, dynamicColor = false) {
     OverviewScreen(
       environments = listOf(Samples.environment),
       catalog = CatalogUiState(envId = Samples.environment.id, entries = Samples.entries, hasScanned = true),
@@ -704,7 +711,7 @@ private fun OverviewScreenPreview() {
 @Preview(name = "Empty phone", widthDp = 412, heightDp = 900, showBackground = true)
 @Composable
 private fun OverviewScreenEmptyPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     OverviewScreen(
       environments = emptyList(),
       catalog = CatalogUiState(),

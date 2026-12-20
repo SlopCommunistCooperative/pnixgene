@@ -543,9 +543,6 @@ private fun WorkbenchCompositorHost(
       ModalBottomSheet(
         onDismissRequest = { drawerOpen = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = PnixColors.Surface,
-        contentColor = PnixColors.Text,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = PnixColors.Outline) },
       ) {
         WorkbenchAppDrawer(
           state = state,

@@ -319,7 +319,11 @@ static const Sysnum sysnums_x86_64[] = {
     [315] = PR_sched_getattr,
     [316] = PR_renameat2,
     [332] = PR_statx,
+    [334] = PR_rseq,
     [435] = PR_clone3,
+    [436] = PR_close_range,
+    [437] = PR_openat2,
     [439] = PR_faccessat2,
+    [449] = PR_futex_waitv,
     [452] = PR_fchmodat2,
 };

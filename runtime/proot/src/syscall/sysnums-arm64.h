@@ -264,6 +264,11 @@ static const Sysnum sysnums_arm64[] = {
     [275] = PR_sched_getattr,
     [276] = PR_renameat2,
     [291] = PR_statx,
+    [293] = PR_rseq,
     [435] = PR_clone3,
+    [436] = PR_close_range,
+    [437] = PR_openat2,
+    [439] = PR_faccessat2,
+    [449] = PR_futex_waitv,
     [452] = PR_fchmodat2,
 };

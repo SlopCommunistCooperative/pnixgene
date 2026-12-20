@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -159,7 +160,7 @@ fun TerminalScreen(
         Surface(
           modifier = Modifier.fillMaxWidth().weight(1f),
           shape = RoundedCornerShape(22.dp),
-          color = Color(0xFF060B0F),
+          color = MaterialTheme.colorScheme.surfaceContainerLowest,
           contentColor = PnixColors.Text,
           border = BorderStroke(1.dp, PnixColors.Outline),
         ) {
@@ -223,7 +224,7 @@ fun TerminalScreen(
             }
             PnixDivider(color = PnixColors.Outline)
             LazyRow(
-              modifier = Modifier.fillMaxWidth().background(Color(0xFF080F14)),
+              modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow),
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -363,7 +364,7 @@ private fun TerminalEntryRow(entry: TerminalEntry) {
 @Preview(name = "Tablet", widthDp = 1100, heightDp = 820, showBackground = true)
 @Composable
 private fun TerminalScreenPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     TerminalScreen(
       environments = listOf(Samples.environment),
       terminal =

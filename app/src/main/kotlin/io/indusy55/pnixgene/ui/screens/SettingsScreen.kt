@@ -2,6 +2,7 @@ package io.indusy55.pnixgene.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,9 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -157,14 +158,6 @@ fun SettingsScreen(
           Switch(
             checked = audioEnabled,
             onCheckedChange = onSetAudioEnabled,
-            colors =
-              SwitchDefaults.colors(
-                checkedThumbColor = PnixColors.Ink,
-                checkedTrackColor = PnixColors.Mint,
-                uncheckedThumbColor = PnixColors.Muted,
-                uncheckedTrackColor = PnixColors.SurfaceHigh,
-                uncheckedBorderColor = PnixColors.Outline,
-              ),
           )
         }
         Spacer(Modifier.height(10.dp))
@@ -224,6 +217,7 @@ fun SettingsScreen(
           deniedLabel = stringResource(R.string.settings_notifications_denied),
           requestLabel = stringResource(R.string.settings_notifications_request),
           onRequest = onRequestNotifications,
+          showText = false,
         )
       }
 
@@ -330,29 +324,41 @@ private fun ModeOption(
   selected: Boolean,
   onClick: () -> Unit,
 ) {
-  Surface(
-    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
-    shape = RoundedCornerShape(16.dp),
-    color = if (selected) PnixColors.Mint.copy(alpha = 0.08f) else PnixColors.SurfaceRaised,
-    contentColor = PnixColors.Text,
-    border = BorderStroke(1.dp, if (selected) PnixColors.Mint.copy(alpha = 0.5f) else PnixColors.OutlineSoft),
+  PnixCard(
+    modifier = Modifier.fillMaxWidth(),
+    onClick = onClick,
+    background =
+      if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+      } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+      },
+    borderColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
   ) {
-    Row(
-      modifier = Modifier.padding(14.dp),
-      verticalAlignment = Alignment.Top,
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
       Box(
         modifier =
           Modifier
             .size(36.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) PnixColors.Mint.copy(alpha = 0.16f) else PnixColors.SurfaceHigh),
+            .clip(MaterialTheme.shapes.medium)
+            .background(
+              if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+              } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+              },
+            ),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = if (selected) PnixColors.Mint else PnixColors.Muted,
+          tint =
+            if (selected) {
+              MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            },
           modifier = Modifier.size(18.dp),
         )
       }
@@ -361,29 +367,17 @@ private fun ModeOption(
         Text(
           text = title,
           style = MaterialTheme.typography.titleSmall,
-          color = if (selected) PnixColors.Mint else PnixColors.Text,
+          color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(4.dp))
-        Text(text = body, style = MaterialTheme.typography.bodySmall, color = PnixColors.Muted)
+        Text(
+          text = body,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
       Spacer(Modifier.width(10.dp))
-      Box(
-        modifier =
-          Modifier
-            .size(20.dp)
-            .clip(CircleShape)
-            .background(if (selected) PnixColors.Mint else PnixColors.SurfaceHigh),
-        contentAlignment = Alignment.Center,
-      ) {
-        if (selected) {
-          Icon(
-            imageVector = PnixIcons.Check,
-            contentDescription = null,
-            tint = PnixColors.Ink,
-            modifier = Modifier.size(13.dp),
-          )
-        }
-      }
+      RadioButton(selected = selected, onClick = null)
     }
   }
 }
@@ -419,17 +413,22 @@ private fun PermissionRow(
   deniedLabel: String,
   requestLabel: String,
   onRequest: () -> Unit,
+  showText: Boolean = true,
 ) {
   Row(
     modifier = Modifier.fillMaxWidth(),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Column(modifier = Modifier.weight(1f)) {
-      Text(text = title, style = MaterialTheme.typography.titleSmall, color = PnixColors.Text)
-      Spacer(Modifier.height(3.dp))
-      Text(text = body, style = MaterialTheme.typography.bodySmall, color = PnixColors.Muted)
+    if (showText) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(text = title, style = MaterialTheme.typography.titleSmall, color = PnixColors.Text)
+        Spacer(Modifier.height(3.dp))
+        Text(text = body, style = MaterialTheme.typography.bodySmall, color = PnixColors.Muted)
+      }
+      Spacer(Modifier.width(12.dp))
+    } else {
+      Spacer(Modifier.weight(1f))
     }
-    Spacer(Modifier.width(12.dp))
     if (granted) {
       StatusPill(text = grantedLabel, color = PnixColors.Mint, icon = PnixIcons.Check)
     } else {
@@ -442,7 +441,7 @@ private fun PermissionRow(
 @Preview(name = "Tablet", widthDp = 1100, heightDp = 1000, showBackground = true)
 @Composable
 private fun SettingsScreenPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     SettingsScreen(
       launchMode = LaunchMode.SINGLE_APP,
       audioEnabled = true,

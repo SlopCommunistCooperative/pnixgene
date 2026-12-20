@@ -275,7 +275,31 @@ int fetch_regs(Tracee *tracee)
  * back to the process, if necessary.  This function returns -errno if
  * an error occured, 0 otherwise.
  */
-int push_regs(Tracee *tracee)
+/**
+ * Write the cached current register bank back to the tracee without the syscall-number
+ * bookkeeping done by push_regs(). Used when emulating a seccomp SIGSYS stop where only the
+ * syscall result register changes and the tracee is not at a PRoot syscall stage.
+ */
+int push_current_regs(Tracee * tracee)
+{
+    int status;
+
+#if defined(ARCH_ARM64)
+    struct iovec regs;
+
+    regs.iov_base = &tracee->_regs[CURRENT];
+    regs.iov_len = sizeof(tracee->_regs[CURRENT]);
+    status = ptrace(PTRACE_SETREGSET, tracee->pid, NT_PRSTATUS, &regs);
+#else
+    status = ptrace(PTRACE_SETREGS, tracee->pid, NULL, &tracee->_regs[CURRENT]);
+#endif
+    if (status < 0)
+	return -errno;
+
+    return 0;
+}
+
+int push_regs(Tracee * tracee)
 {
     int status;
 

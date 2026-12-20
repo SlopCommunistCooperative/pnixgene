@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -25,12 +24,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -46,7 +50,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -66,33 +69,51 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
+/** Filled Material 3 card with the Pnixgene content padding convention. */
 @Composable
 fun PnixCard(
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null,
-  contentPadding: PaddingValues = PaddingValues(18.dp),
-  borderColor: Color = PnixColors.OutlineSoft,
-  background: Color = PnixColors.Surface,
+  contentPadding: PaddingValues = PaddingValues(16.dp),
+  borderColor: Color = Color.Transparent,
+  background: Color = MaterialTheme.colorScheme.surfaceContainerLow,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val shape = RoundedCornerShape(22.dp)
-  Surface(
-    modifier =
-      modifier.then(
-        if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier,
-      ),
-    shape = shape,
-    color = background,
-    contentColor = PnixColors.Text,
-    border = BorderStroke(1.dp, borderColor),
-    tonalElevation = 0.dp,
-  ) {
-    Column(modifier = Modifier.padding(contentPadding), content = content)
+  val colors =
+    CardDefaults.cardColors(
+      containerColor = background,
+      contentColor = MaterialTheme.colorScheme.onSurface,
+    )
+  val border = if (borderColor != Color.Transparent) BorderStroke(1.dp, borderColor) else null
+  val shape = MaterialTheme.shapes.large
+  if (onClick != null) {
+    Card(
+      onClick = onClick,
+      modifier = modifier,
+      shape = shape,
+      colors = colors,
+      border = border,
+    ) {
+      Column(modifier = Modifier.padding(contentPadding), content = content)
+    }
+  } else {
+    Card(
+      modifier = modifier,
+      shape = shape,
+      colors = colors,
+      border = border,
+    ) {
+      Column(modifier = Modifier.padding(contentPadding), content = content)
+    }
   }
 }
 
 @Composable
-fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = PnixColors.Mint) {
+fun Eyebrow(
+  text: String,
+  modifier: Modifier = Modifier,
+  color: Color = MaterialTheme.colorScheme.primary,
+) {
   Text(
     text = text,
     modifier = modifier,
@@ -113,12 +134,20 @@ fun ScreenHeader(
   Row(
     modifier = modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.Top,
+    verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(modifier = Modifier.weight(1f)) {
-      Text(text = title, style = MaterialTheme.typography.headlineMedium, color = PnixColors.Text)
-      Spacer(Modifier.height(6.dp))
-      Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = PnixColors.Muted)
+      Text(
+        text = title,
+        style = MaterialTheme.typography.headlineMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Spacer(Modifier.height(4.dp))
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
     if (trailing != null) {
       Spacer(Modifier.width(12.dp))
@@ -137,7 +166,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Compos
     Text(
       text = text,
       style = MaterialTheme.typography.titleMedium,
-      color = PnixColors.Text,
+      color = MaterialTheme.colorScheme.onSurface,
       modifier = Modifier.weight(1f),
     )
     if (trailing != null) trailing()
@@ -153,24 +182,24 @@ fun StatusPill(
 ) {
   Surface(
     modifier = modifier,
-    shape = CircleShape,
+    shape = MaterialTheme.shapes.small,
     color = color.copy(alpha = 0.14f),
     contentColor = color,
-    border = BorderStroke(1.dp, color.copy(alpha = 0.28f)),
+    border = BorderStroke(1.dp, color.copy(alpha = 0.24f)),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       if (icon != null) {
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = color)
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = color)
       }
       Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelMedium,
         color = color,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -178,6 +207,7 @@ fun StatusPill(
   }
 }
 
+/** Material 3 filled button. */
 @Composable
 fun PrimaryButton(
   text: String,
@@ -185,22 +215,14 @@ fun PrimaryButton(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   icon: ImageVector? = null,
-  container: Color = PnixColors.Mint,
-  contentColor: Color = PnixColors.Ink,
+  container: Color = MaterialTheme.colorScheme.primary,
+  contentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
   Button(
     onClick = onClick,
     modifier = modifier.heightIn(min = 48.dp),
     enabled = enabled,
-    shape = RoundedCornerShape(16.dp),
-    colors =
-      ButtonDefaults.buttonColors(
-        containerColor = container,
-        contentColor = contentColor,
-        disabledContainerColor = PnixColors.SurfaceHigh,
-        disabledContentColor = PnixColors.Faint,
-      ),
-    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+    colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = contentColor),
   ) {
     if (icon != null) {
       Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -210,6 +232,7 @@ fun PrimaryButton(
   }
 }
 
+/** Material 3 outlined button for secondary actions. */
 @Composable
 fun SecondaryButton(
   text: String,
@@ -217,61 +240,52 @@ fun SecondaryButton(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   icon: ImageVector? = null,
-  contentColor: Color = PnixColors.Text,
+  contentColor: Color = MaterialTheme.colorScheme.primary,
 ) {
   OutlinedButton(
     onClick = onClick,
-    modifier = modifier.heightIn(min = 46.dp),
+    modifier = modifier.heightIn(min = 48.dp),
     enabled = enabled,
-    shape = RoundedCornerShape(16.dp),
-    border = BorderStroke(1.dp, if (enabled) PnixColors.Outline else PnixColors.OutlineSoft),
-    colors =
-      ButtonDefaults.outlinedButtonColors(
-        contentColor = contentColor,
-        disabledContentColor = PnixColors.Faint,
-      ),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
   ) {
     if (icon != null) {
-      Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(17.dp))
-      Spacer(Modifier.width(7.dp))
+      Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.width(8.dp))
     }
     Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
   }
 }
 
+/** Material 3 filled tonal icon button. */
 @Composable
 fun RoundIconButton(
   icon: ImageVector,
   contentDescription: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  tint: Color = PnixColors.Text,
+  tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
   enabled: Boolean = true,
-  background: Color = PnixColors.SurfaceRaised,
+  background: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
-  Surface(
-    modifier =
-      modifier
-        .size(40.dp)
-        .clip(CircleShape)
-        .clickable(enabled = enabled, onClick = onClick),
-    shape = CircleShape,
-    color = background,
-    contentColor = tint,
-    border = BorderStroke(1.dp, PnixColors.OutlineSoft),
+  FilledTonalIconButton(
+    onClick = onClick,
+    modifier = modifier.size(40.dp),
+    enabled = enabled,
+    colors =
+      IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = background,
+        contentColor = tint,
+      ),
   ) {
-    Box(contentAlignment = Alignment.Center) {
-      Icon(
-        imageVector = icon,
-        contentDescription = contentDescription,
-        modifier = Modifier.size(20.dp),
-        tint = if (enabled) tint else PnixColors.Faint,
-      )
-    }
+    Icon(
+      imageVector = icon,
+      contentDescription = contentDescription,
+      modifier = Modifier.size(22.dp),
+    )
   }
 }
 
+/** Material 3 filter chip used for filters, quick actions and selection groups. */
 @Composable
 fun PnixPillButton(
   text: String,
@@ -279,32 +293,26 @@ fun PnixPillButton(
   modifier: Modifier = Modifier,
   selected: Boolean = false,
   icon: ImageVector? = null,
-  accent: Color = PnixColors.Mint,
   enabled: Boolean = true,
 ) {
-  Surface(
-    modifier = modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
-    shape = CircleShape,
-    color = if (selected) accent else PnixColors.SurfaceRaised,
-    contentColor =
-      when {
-        !enabled -> PnixColors.Faint
-        selected -> PnixColors.Ink
-        else -> PnixColors.Muted
+  val leading = icon ?: if (selected) PnixIcons.Check else null
+  FilterChip(
+    selected = selected,
+    onClick = onClick,
+    modifier = modifier,
+    enabled = enabled,
+    label = { Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+    leadingIcon =
+      leading?.let { vector ->
+        {
+          Icon(
+            imageVector = vector,
+            contentDescription = null,
+            modifier = Modifier.size(FilterChipDefaults.IconSize),
+          )
+        }
       },
-    border = BorderStroke(1.dp, if (selected) accent else PnixColors.OutlineSoft),
-  ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      if (icon != null) {
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(15.dp))
-      }
-      Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-    }
-  }
+  )
 }
 
 @Composable
@@ -321,40 +329,35 @@ fun MonogramBadge(
     modifier =
       modifier
         .size(size)
-        .clip(RoundedCornerShape(size * 0.30f))
-        .background(color.copy(alpha = 0.18f))
-        .border(1.dp, color.copy(alpha = 0.42f), RoundedCornerShape(size * 0.30f)),
+        .clip(RoundedCornerShape(size * 0.28f))
+        .background(color.copy(alpha = 0.16f))
+        .border(1.dp, color.copy(alpha = 0.32f), RoundedCornerShape(size * 0.28f)),
     contentAlignment = Alignment.Center,
   ) {
     Text(
       text = glyph,
       style = MaterialTheme.typography.titleMedium.copy(fontSize = (size.value * 0.32f).sp),
       color = color,
-      fontWeight = FontWeight.Bold,
+      fontWeight = FontWeight.SemiBold,
       maxLines = 1,
     )
   }
 }
 
-private val monogramPalette =
-  listOf(
-    PnixColors.Mint,
-    PnixColors.Cyan,
-    PnixColors.Amber,
-    Color(0xFFC59BFF),
-    Color(0xFFFF9D7A),
-    Color(0xFF8FE388),
-    Color(0xFFFF8FC7),
-  )
-
-fun monogramColor(seed: String): Color = monogramPalette[abs(seed.hashCode()) % monogramPalette.size]
+@Composable
+fun monogramColor(seed: String): Color {
+  val scheme = MaterialTheme.colorScheme
+  val palette = listOf(scheme.primary, scheme.secondary, scheme.tertiary)
+  return palette[abs(seed.hashCode()) % palette.size]
+}
 
 @Composable
 fun PnixLinearProgress(
   progress: Float?,
   modifier: Modifier = Modifier,
-  color: Color = PnixColors.Mint,
+  color: Color = MaterialTheme.colorScheme.primary,
 ) {
+  val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
   if (progress == null) {
     val transition = rememberInfiniteTransition(label = "indeterminate-progress")
     val fraction by
@@ -366,7 +369,7 @@ fun PnixLinearProgress(
       )
     Canvas(modifier = modifier.height(8.dp).fillMaxWidth()) {
       val radius = CornerRadius(size.height / 2f, size.height / 2f)
-      drawRoundRect(color = PnixColors.OutlineSoft, cornerRadius = radius)
+      drawRoundRect(color = trackColor, cornerRadius = radius)
       val segment = size.width * 0.34f
       val start = (size.width + segment) * fraction - segment
       val clampedStart = start.coerceAtLeast(-segment * 0.5f)
@@ -385,7 +388,7 @@ fun PnixLinearProgress(
     val clamped = progress.coerceIn(0f, 1f)
     Canvas(modifier = modifier.height(8.dp).fillMaxWidth()) {
       val radius = CornerRadius(size.height / 2f, size.height / 2f)
-      drawRoundRect(color = PnixColors.OutlineSoft, cornerRadius = radius)
+      drawRoundRect(color = trackColor, cornerRadius = radius)
       if (clamped > 0f) {
         drawRoundRect(
           color = color,
@@ -398,7 +401,7 @@ fun PnixLinearProgress(
 }
 
 @Composable
-fun PnixDivider(modifier: Modifier = Modifier, color: Color = PnixColors.OutlineSoft) {
+fun PnixDivider(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.outlineVariant) {
   HorizontalDivider(modifier = modifier, thickness = 1.dp, color = color)
 }
 
@@ -408,17 +411,17 @@ fun InfoRow(
   value: String,
   modifier: Modifier = Modifier,
   mono: Boolean = false,
-  valueColor: Color = PnixColors.Text,
+  valueColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
   Row(
-    modifier = modifier.fillMaxWidth().padding(vertical = 5.dp),
+    modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(16.dp),
     verticalAlignment = Alignment.Top,
   ) {
     Text(
       text = label,
       style = MaterialTheme.typography.bodySmall,
-      color = PnixColors.Muted,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.weight(0.42f),
     )
     Text(
@@ -440,21 +443,28 @@ fun EmptyStateCard(
   actionText: String? = null,
   onAction: (() -> Unit)? = null,
 ) {
-  PnixCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(22.dp)) {
+  PnixCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
     Box(
       modifier =
         Modifier
           .size(48.dp)
-          .clip(RoundedCornerShape(16.dp))
-          .background(PnixColors.Mint.copy(alpha = 0.12f)),
+          .clip(MaterialTheme.shapes.medium)
+          .background(MaterialTheme.colorScheme.primaryContainer),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(imageVector = icon, contentDescription = null, tint = PnixColors.Mint, modifier = Modifier.size(24.dp))
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.size(24.dp),
+      )
     }
     Spacer(Modifier.height(14.dp))
-    Text(text = title, style = MaterialTheme.typography.titleLarge, color = PnixColors.Text)
-    Spacer(Modifier.height(6.dp))
-    Text(text = body, style = MaterialTheme.typography.bodyMedium, color = PnixColors.Muted)
+    Text(text = title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+    if (body.isNotBlank()) {
+      Spacer(Modifier.height(6.dp))
+      Text(text = body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if (actionText != null && onAction != null) {
       Spacer(Modifier.height(16.dp))
       PrimaryButton(text = actionText, onClick = onAction, icon = PnixIcons.ChevronRight)
@@ -473,24 +483,40 @@ fun ErrorNotice(
 ) {
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(18.dp),
-    color = PnixColors.CoralDeep.copy(alpha = 0.72f),
-    contentColor = PnixColors.Text,
-    border = BorderStroke(1.dp, PnixColors.Coral.copy(alpha = 0.36f)),
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.errorContainer,
+    contentColor = MaterialTheme.colorScheme.onErrorContainer,
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(imageVector = icon, contentDescription = null, tint = PnixColors.Coral, modifier = Modifier.size(20.dp))
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onErrorContainer,
+          modifier = Modifier.size(20.dp),
+        )
         Spacer(Modifier.width(10.dp))
-        Text(text = title, style = MaterialTheme.typography.titleSmall, color = PnixColors.Text)
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onErrorContainer,
+        )
       }
       if (body.isNotBlank()) {
         Spacer(Modifier.height(6.dp))
-        Text(text = body, style = MaterialTheme.typography.bodySmall, color = PnixColors.Text.copy(alpha = 0.86f))
+        Text(
+          text = body,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onErrorContainer,
+        )
       }
       if (actionText != null && onAction != null) {
         Spacer(Modifier.height(12.dp))
-        SecondaryButton(text = actionText, onClick = onAction, contentColor = PnixColors.Text)
+        SecondaryButton(
+          text = actionText,
+          onClick = onAction,
+          contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        )
       }
     }
   }
@@ -505,13 +531,17 @@ fun HeroSurface(
     modifier =
       modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(28.dp))
+        .clip(MaterialTheme.shapes.extraLarge)
         .background(
           Brush.linearGradient(
-            colors = listOf(PnixColors.HeroTop, PnixColors.HeroBottom, PnixColors.Surface),
+            colors =
+              listOf(
+                PnixColors.HeroTop,
+                PnixColors.HeroBottom,
+                MaterialTheme.colorScheme.surfaceContainerLow,
+              ),
           ),
-        )
-        .border(1.dp, PnixColors.Mint.copy(alpha = 0.20f), RoundedCornerShape(28.dp)),
+        ),
     content = content,
   )
 }
@@ -555,11 +585,19 @@ fun rememberFormattedNumber(value: Number): String {
 }
 
 @Composable
-fun MonoLabel(text: String, modifier: Modifier = Modifier, color: Color = PnixColors.Muted) {
+fun MonoLabel(
+  text: String,
+  modifier: Modifier = Modifier,
+  color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
   Text(text = text, modifier = modifier, style = MonoSmallStyle, color = color)
 }
 
 @Composable
-fun MonoBody(text: String, modifier: Modifier = Modifier, color: Color = PnixColors.Text) {
+fun MonoBody(
+  text: String,
+  modifier: Modifier = Modifier,
+  color: Color = MaterialTheme.colorScheme.onSurface,
+) {
   Text(text = text, modifier = modifier, style = MonoStyle, color = color)
 }

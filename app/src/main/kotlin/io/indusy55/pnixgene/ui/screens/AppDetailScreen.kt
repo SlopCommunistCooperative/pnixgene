@@ -245,7 +245,7 @@ fun AppDetailScreen(
 @Preview(name = "Tablet", widthDp = 1100, heightDp = 860, showBackground = true)
 @Composable
 private fun AppDetailScreenPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     AppDetailScreen(
       environment = Samples.environment,
       entry = Samples.entries.first(),

@@ -37,8 +37,10 @@
 #include <inttypes.h>		/* PRI*, */
 #include <linux/version.h>	/* KERNEL_VERSION, */
 #include <sys/prctl.h>		/* prctl(2), PR_*, */
+#include <signal.h>		/* siginfo_t, SYS_SECCOMP, */
 
 #include "tracee/event.h"
+#include "tracee/reg.h"
 #include "cli/note.h"
 #include "path/path.h"
 #include "path/binding.h"
@@ -50,6 +52,80 @@
 
 #include "attribute.h"
 #include "compat.h"
+
+#ifndef SYS_SECCOMP
+#define SYS_SECCOMP 1
+#endif
+
+/**
+ * Emulate syscalls that Android's app seccomp policy blocks with SECCOMP_RET_TRAP before PRoot's
+ * own SECCOMP_RET_TRACE filter can see them. Returning ENOSYS lets glibc/bionic take their
+ * documented fallback paths; set*id calls succeed when fake-root (-0) is active.
+ */
+static bool pnix_emulate_android_blocked_syscall(Tracee *tracee, Sysnum sysnum, word_t *result)
+{
+    switch (sysnum) {
+    case PR_set_robust_list:
+	*result = 0;
+	return true;
+    case PR_rseq:
+    case PR_faccessat2:
+    case PR_fchmodat2:
+    case PR_openat2:
+    case PR_close_range:
+    case PR_clone3:
+    case PR_futex_waitv:
+	*result = (word_t) -ENOSYS;
+	return true;
+    case PR_setuid:
+    case PR_setgid:
+    case PR_setreuid:
+    case PR_setregid:
+    case PR_setresuid:
+    case PR_setresgid:
+    case PR_setfsuid:
+    case PR_setfsgid:
+    case PR_setgroups:
+	if (get_extension(tracee, fake_id0_callback) != NULL) {
+	    *result = 0;
+	    return true;
+	}
+	*result = (word_t) -EPERM;
+	return true;
+    default:
+	return false;
+    }
+}
+
+/**
+ * Handle a SIGSYS signal-delivery-stop. Returns 0 when the stop was an Android seccomp trap
+ * that PnixRoot emulated, otherwise SIGSYS so the signal is delivered unchanged.
+ */
+static int handle_sigsys_stop(Tracee *tracee)
+{
+    siginfo_t info;
+    Sysnum sysnum;
+    word_t result;
+
+    if (ptrace(PTRACE_GETSIGINFO, tracee->pid, NULL, &info) < 0)
+	return SIGSYS;
+    if (info.si_code != SYS_SECCOMP)
+	return SIGSYS;
+    if (fetch_regs(tracee) < 0)
+	return SIGSYS;
+
+    sysnum = get_sysnum(tracee, CURRENT);
+    if (!pnix_emulate_android_blocked_syscall(tracee, sysnum, &result))
+	return SIGSYS;
+
+    poke_reg(tracee, SYSARG_RESULT, result);
+    if (push_current_regs(tracee) < 0)
+	return SIGSYS;
+
+    VERBOSE(tracee, 2, "pnix: emulated Android-blocked %s -> %ld",
+	    stringify_sysnum(sysnum), (long) result);
+    return 0;
+}
 
 
 /**
@@ -595,6 +671,10 @@ static int handle_tracee_event_kernel_4_8(Tracee *tracee,
 	    signal = 0;
 	    break;
 
+	case SIGSYS:
+	    signal = handle_sigsys_stop(tracee);
+	    break;
+
 	case SIGSTOP:
 	    /* Stop this tracee until PRoot has received
 	     * the EVENT_*FORK|CLONE notification.  */
@@ -825,6 +905,10 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 	case SIGTRAP | PTRACE_EVENT_EXEC << 8:
 	case SIGTRAP | PTRACE_EVENT_EXIT << 8:
 	    signal = 0;
+	    break;
+
+	case SIGSYS:
+	    signal = handle_sigsys_stop(tracee);
 	    break;
 
 	case SIGSTOP:

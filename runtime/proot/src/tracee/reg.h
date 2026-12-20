@@ -44,6 +44,7 @@ typedef enum {
 
 extern int fetch_regs(Tracee * tracee);
 extern int push_regs(Tracee * tracee);
+extern int push_current_regs(Tracee * tracee);
 
 extern word_t peek_reg(const Tracee * tracee, RegVersion version, Reg reg);
 extern void poke_reg(Tracee * tracee, Reg reg, word_t value);

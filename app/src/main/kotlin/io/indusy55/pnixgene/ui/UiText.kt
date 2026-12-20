@@ -1,6 +1,7 @@
 package io.indusy55.pnixgene.ui
 
 import android.content.Context
+import androidx.compose.runtime.Composable
 import io.indusy55.pnixgene.R
 import io.indusy55.pnixgene.app.PackageTask
 import io.indusy55.pnixgene.app.UserMessage
@@ -141,6 +142,7 @@ fun healthSeverityLabelRes(severity: HealthSeverity): Int =
     HealthSeverity.ERROR -> R.string.health_severity_error
   }
 
+@Composable
 fun healthSeverityColor(severity: HealthSeverity) =
   when (severity) {
     HealthSeverity.OK -> PnixColors.Mint

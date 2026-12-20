@@ -37,8 +37,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -309,61 +310,30 @@ fun AppsScreen(
 
 @Composable
 private fun AppSearchField(query: String, onQueryChange: (String) -> Unit) {
-  Surface(
+  OutlinedTextField(
+    value = query,
+    onValueChange = onQueryChange,
     modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(16.dp),
-    color = PnixColors.Surface,
-    border = BorderStroke(1.dp, PnixColors.OutlineSoft),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Icon(
-        imageVector = PnixIcons.Search,
-        contentDescription = null,
-        tint = PnixColors.Muted,
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(Modifier.width(10.dp))
-      Box(modifier = Modifier.weight(1f)) {
-        if (query.isEmpty()) {
-          Text(
-            text = stringResource(R.string.apps_search_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = PnixColors.Faint,
-            modifier = Modifier.padding(vertical = 12.dp),
-          )
-        }
-        BasicTextField(
-          value = query,
-          onValueChange = onQueryChange,
-          singleLine = true,
-          textStyle = MaterialTheme.typography.bodyMedium.copy(color = PnixColors.Text),
-          cursorBrush = SolidColor(PnixColors.Mint),
-          modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        )
-      }
+    singleLine = true,
+    shape = MaterialTheme.shapes.extraLarge,
+    placeholder = { Text(text = stringResource(R.string.apps_search_hint)) },
+    leadingIcon = {
+      Icon(imageVector = PnixIcons.Search, contentDescription = null)
+    },
+    trailingIcon =
       if (query.isNotEmpty()) {
-        Spacer(Modifier.width(6.dp))
-        Box(
-          modifier =
-            Modifier
-              .size(28.dp)
-              .clip(CircleShape)
-              .clickable { onQueryChange("") },
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = PnixIcons.Close,
-            contentDescription = stringResource(R.string.action_clear),
-            tint = PnixColors.Muted,
-            modifier = Modifier.size(17.dp),
-          )
+        {
+          IconButton(onClick = { onQueryChange("") }) {
+            Icon(
+              imageVector = PnixIcons.Close,
+              contentDescription = stringResource(R.string.action_clear),
+            )
+          }
         }
-      }
-    }
-  }
+      } else {
+        null
+      },
+  )
 }
 
 @Composable
@@ -424,12 +394,13 @@ private fun AppGridCard(
   }
 }
 
+@Composable
 fun categoryColor(category: AppCategory): Color =
   when (category) {
     AppCategory.INTERNET -> PnixColors.Cyan
     AppCategory.MEDIA_GRAPHICS -> PnixColors.Amber
     AppCategory.SYSTEM -> PnixColors.Mint
-    AppCategory.UTILITIES -> Color(0xFFC59BFF)
+    AppCategory.UTILITIES -> PnixColors.Cyan
     AppCategory.OTHER -> PnixColors.Muted
   }
 
@@ -437,7 +408,7 @@ fun categoryColor(category: AppCategory): Color =
 @Preview(name = "Tablet", widthDp = 1100, heightDp = 820, showBackground = true)
 @Composable
 private fun AppsScreenPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     AppsScreen(
       environments = listOf(Samples.environment),
       catalog =
@@ -460,7 +431,7 @@ private fun AppsScreenPreview() {
 @Preview(name = "Empty phone", widthDp = 412, heightDp = 800, showBackground = true)
 @Composable
 private fun AppsScreenEmptyPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     AppsScreen(
       environments = listOf(Samples.environment),
       catalog = CatalogUiState(envId = Samples.environment.id, hasScanned = true),

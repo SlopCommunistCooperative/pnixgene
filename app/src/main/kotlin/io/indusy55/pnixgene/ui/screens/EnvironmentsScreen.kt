@@ -136,7 +136,7 @@ private fun DebianInstallCard(selectedImage: LxcImage?, onInstall: () -> Unit, i
   PnixCard(modifier = Modifier.fillMaxWidth(), borderColor = PnixColors.Debian.copy(alpha = 0.28f)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       MonogramBadge(
-        name = "D13",
+        name = "D",
         seed = "debian-trixie-lxc",
         accentOverride = PnixColors.Debian,
         size = 52.dp,
@@ -210,7 +210,7 @@ private fun EnvironmentRowCard(
   PnixCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       MonogramBadge(
-        name = "D13",
+        name = "D",
         seed = environment.id,
         accentOverride = PnixColors.Debian,
         size = 48.dp,
@@ -265,7 +265,7 @@ private fun EnvironmentRowCard(
 @Preview(name = "Tablet", widthDp = 1100, heightDp = 800, showBackground = true)
 @Composable
 private fun EnvironmentsScreenPreview() {
-  PnixgeneTheme {
+  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
     EnvironmentsScreen(
       environments = listOf(Samples.environment),
       healthReports = mapOf(Samples.environment.id to Samples.health),
