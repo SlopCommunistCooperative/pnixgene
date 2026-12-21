@@ -3,7 +3,7 @@
   "component": {
     "group": "nu.shel.wldroid",
     "module": "wldroid-compositor",
-    "version": "0.0.5-pnix10",
+    "version": "0.0.5-pnix11",
     "attributes": {
       "org.gradle.status": "release"
     }
@@ -33,13 +33,13 @@
       ],
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5-pnix10.aar",
-          "url": "wldroid-compositor-0.0.5-pnix10.aar",
-          "size": 898163,
-          "sha512": "b5edd400c067446e9dce9cd85ecb7d6ee553f1ebf95f172cd210082ff0ae45555725ebbb0c0d585ba37503faa41bb7bcf6b2568afe1283f9424a4828c1bb9f3b",
-          "sha256": "c89a9e0c4481da47d3d9a5705e6e84bacf80720834449a9b78b805d1e064c39f",
-          "sha1": "da6cfa49a2a1544e20c34b33d00906cb61d41601",
-          "md5": "c741e8538f53d9fa811f128c1e2764ea"
+          "name": "wldroid-compositor-0.0.5-pnix11.aar",
+          "url": "wldroid-compositor-0.0.5-pnix11.aar",
+          "size": 894796,
+          "sha512": "f2f627993c72b1995413e01f2d9a895d06a906459432ebf33fac6f9af5bd34d22150de5d3cb72d9db54ce2d96446cde00092677f06c8e2269e1ba048d0a27b20",
+          "sha256": "fa55e331dfd541950a8e362bbe4d6539c09057c6755b3715f2429d0cbe668fd8",
+          "sha1": "23c71f36c41d81bf3d00996c08869c3a47d70b46",
+          "md5": "6a6246100889a50c4fb1c530b895b799"
         }
       ]
     },
@@ -97,13 +97,13 @@
       ],
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5-pnix10.aar",
-          "url": "wldroid-compositor-0.0.5-pnix10.aar",
-          "size": 898163,
-          "sha512": "b5edd400c067446e9dce9cd85ecb7d6ee553f1ebf95f172cd210082ff0ae45555725ebbb0c0d585ba37503faa41bb7bcf6b2568afe1283f9424a4828c1bb9f3b",
-          "sha256": "c89a9e0c4481da47d3d9a5705e6e84bacf80720834449a9b78b805d1e064c39f",
-          "sha1": "da6cfa49a2a1544e20c34b33d00906cb61d41601",
-          "md5": "c741e8538f53d9fa811f128c1e2764ea"
+          "name": "wldroid-compositor-0.0.5-pnix11.aar",
+          "url": "wldroid-compositor-0.0.5-pnix11.aar",
+          "size": 894796,
+          "sha512": "f2f627993c72b1995413e01f2d9a895d06a906459432ebf33fac6f9af5bd34d22150de5d3cb72d9db54ce2d96446cde00092677f06c8e2269e1ba048d0a27b20",
+          "sha256": "fa55e331dfd541950a8e362bbe4d6539c09057c6755b3715f2429d0cbe668fd8",
+          "sha1": "23c71f36c41d81bf3d00996c08869c3a47d70b46",
+          "md5": "6a6246100889a50c4fb1c530b895b799"
         }
       ]
     },
@@ -117,13 +117,13 @@
       },
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5-pnix10.aar",
-          "url": "wldroid-compositor-0.0.5-pnix10.aar",
-          "size": 898163,
-          "sha512": "b5edd400c067446e9dce9cd85ecb7d6ee553f1ebf95f172cd210082ff0ae45555725ebbb0c0d585ba37503faa41bb7bcf6b2568afe1283f9424a4828c1bb9f3b",
-          "sha256": "c89a9e0c4481da47d3d9a5705e6e84bacf80720834449a9b78b805d1e064c39f",
-          "sha1": "da6cfa49a2a1544e20c34b33d00906cb61d41601",
-          "md5": "c741e8538f53d9fa811f128c1e2764ea"
+          "name": "wldroid-compositor-0.0.5-pnix11.aar",
+          "url": "wldroid-compositor-0.0.5-pnix11.aar",
+          "size": 894796,
+          "sha512": "f2f627993c72b1995413e01f2d9a895d06a906459432ebf33fac6f9af5bd34d22150de5d3cb72d9db54ce2d96446cde00092677f06c8e2269e1ba048d0a27b20",
+          "sha256": "fa55e331dfd541950a8e362bbe4d6539c09057c6755b3715f2429d0cbe668fd8",
+          "sha1": "23c71f36c41d81bf3d00996c08869c3a47d70b46",
+          "md5": "6a6246100889a50c4fb1c530b895b799"
         }
       ]
     },
@@ -137,13 +137,13 @@
       },
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5-pnix10.aar",
-          "url": "wldroid-compositor-0.0.5-pnix10.aar",
-          "size": 898163,
-          "sha512": "b5edd400c067446e9dce9cd85ecb7d6ee553f1ebf95f172cd210082ff0ae45555725ebbb0c0d585ba37503faa41bb7bcf6b2568afe1283f9424a4828c1bb9f3b",
-          "sha256": "c89a9e0c4481da47d3d9a5705e6e84bacf80720834449a9b78b805d1e064c39f",
-          "sha1": "da6cfa49a2a1544e20c34b33d00906cb61d41601",
-          "md5": "c741e8538f53d9fa811f128c1e2764ea"
+          "name": "wldroid-compositor-0.0.5-pnix11.aar",
+          "url": "wldroid-compositor-0.0.5-pnix11.aar",
+          "size": 894796,
+          "sha512": "f2f627993c72b1995413e01f2d9a895d06a906459432ebf33fac6f9af5bd34d22150de5d3cb72d9db54ce2d96446cde00092677f06c8e2269e1ba048d0a27b20",
+          "sha256": "fa55e331dfd541950a8e362bbe4d6539c09057c6755b3715f2429d0cbe668fd8",
+          "sha1": "23c71f36c41d81bf3d00996c08869c3a47d70b46",
+          "md5": "6a6246100889a50c4fb1c530b895b799"
         }
       ]
     }

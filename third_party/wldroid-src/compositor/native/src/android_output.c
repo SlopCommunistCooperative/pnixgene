@@ -124,7 +124,6 @@ static set_buffer_with_release_fn resolve_set_buffer_with_release(void) {
         void *sym = dlsym(RTLD_DEFAULT, "ASurfaceTransaction_setBufferWithRelease");
         if (sym)
             fn = (set_buffer_with_release_fn)sym;
-        LOGI("AHB release API: %s", fn ? "setBufferWithRelease" : "onComplete fallback");
     }
     return fn;
 }
@@ -141,12 +140,10 @@ static int create_acquire_fence_fd(struct wlr_renderer *renderer) {
     }
     struct wlr_egl *egl = wlr_gles2_renderer_get_egl(renderer);
     if (!egl) {
-        LOGI("Renderer has no EGL for AHB acquire fence");
         return -1;
     }
     struct wlr_egl_context prev_ctx;
     if (!wlr_egl_make_current(egl, &prev_ctx)) {
-        LOGI("Could not make renderer EGL current for AHB fence");
         return -1;
     }
     /* The scene render pass flushed its GLES commands and restored the previous
@@ -159,8 +156,6 @@ static int create_acquire_fence_fd(struct wlr_renderer *renderer) {
         glFlush();
         fd = wlr_egl_dup_fence_fd(egl, sync);
         wlr_egl_destroy_sync(egl, sync);
-    } else {
-        LOGI("wlr_egl_create_sync failed for AHB acquire fence");
     }
     wlr_egl_restore_context(&prev_ctx);
     return fd;
@@ -180,13 +175,6 @@ static void finish_renderer_commands(struct wlr_renderer *renderer) {
     glFinish();
     wlr_egl_restore_context(&prev_ctx);
 }
-
-static int g_release_callbacks;
-static int g_release_fences;
-static int g_release_processed;
-static int g_fence_done_count;
-static int g_acquire_fences;
-static int g_acquire_fence_fallbacks;
 
 static void ahb_release_enqueue(struct android_output *output,
                                 struct wlr_buffer *buffer, int fence_fd) {
@@ -213,12 +201,6 @@ static void ahb_release_enqueue(struct android_output *output,
 
 static void on_ahb_buffer_release(void *context, int release_fence_fd) {
     struct android_present_ref *ref = context;
-    int n = __atomic_add_fetch(&g_release_callbacks, 1, __ATOMIC_RELAXED);
-    if (release_fence_fd >= 0)
-        __atomic_add_fetch(&g_release_fences, 1, __ATOMIC_RELAXED);
-    if (n <= 5 || n % 60 == 0) {
-        LOGI("AHB release callback #%d: fence_fd=%d", n, release_fence_fd);
-    }
     if (!ref) {
         if (release_fence_fd >= 0) close(release_fence_fd);
         return;
@@ -240,10 +222,6 @@ static int on_ahb_fence_ready(int fd, uint32_t mask, void *data) {
     (void)mask;
     (void)fd;
     struct android_fence_wait *waiter = data;
-    int n = __atomic_add_fetch(&g_fence_done_count, 1, __ATOMIC_RELAXED);
-    if (n <= 5 || n % 60 == 0) {
-        LOGI("AHB release fence signaled #%d", n);
-    }
     wl_event_source_remove(waiter->source);
     wl_list_remove(&waiter->link);
     close(waiter->fd);
@@ -288,10 +266,6 @@ static int on_ahb_release_event(int fd, uint32_t mask, void *data) {
             } else {
                 close(node->fence_fd);
             }
-        }
-        int n = __atomic_add_fetch(&g_release_processed, 1, __ATOMIC_RELAXED);
-        if (n <= 5 || n % 60 == 0) {
-            LOGI("AHB release processed #%d", n);
         }
         wlr_buffer_unlock(node->buffer);
         free(node);
@@ -378,9 +352,8 @@ static bool commit_ahb_surface_control(struct android_output *output,
             wlr_renderer_is_gles2(output->wlr_output.renderer)) {
         acquire_fd = create_acquire_fence_fd(output->wlr_output.renderer);
         if (acquire_fd >= 0) {
-            __atomic_add_fetch(&g_acquire_fences, 1, __ATOMIC_RELAXED);
+            /* SurfaceFlinger will wait on the native fence before sampling. */
         } else {
-            __atomic_add_fetch(&g_acquire_fence_fallbacks, 1, __ATOMIC_RELAXED);
             finish_renderer_commands(output->wlr_output.renderer);
         }
     }
@@ -403,16 +376,6 @@ static bool commit_ahb_surface_control(struct android_output *output,
     acquire_fd = -1;
     ASurfaceTransaction_apply(txn);
     ASurfaceTransaction_delete(txn);
-    static int ahb_commit_count = 0;
-    int n = ++ahb_commit_count;
-    if (n <= 5 || n % 120 == 0) {
-        LOGI("AHB commit #%d fences=%d fallbacks=%d releases(cb=%d fence=%d done=%d)",
-             n, __atomic_load_n(&g_acquire_fences, __ATOMIC_RELAXED),
-             __atomic_load_n(&g_acquire_fence_fallbacks, __ATOMIC_RELAXED),
-             __atomic_load_n(&g_release_callbacks, __ATOMIC_RELAXED),
-             __atomic_load_n(&g_release_fences, __ATOMIC_RELAXED),
-             __atomic_load_n(&g_fence_done_count, __ATOMIC_RELAXED));
-    }
     return true;
 }
 
@@ -541,27 +504,16 @@ static bool output_commit(struct wlr_output *wlr_output,
     if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
         struct wlr_buffer *buffer = state->buffer;
         bool presented = false;
-        bool zero_copy = false;
 
         /* Try zero-copy AHB path first. */
         struct ahb_buffer *abuf = ahb_buffer_try_from_wlr(buffer);
         if (abuf) {
             presented = commit_ahb_surface_control(output, abuf, buffer);
-            zero_copy = presented;
         }
 
         /* Fallback: CPU copy via ANativeWindow_lock. */
         if (!presented) {
             presented = commit_cpu_copy(output, buffer);
-        }
-
-        if (presented) {
-            static int present_count = 0;
-            if (++present_count <= 5 || present_count % 60 == 0) {
-                LOGI("Buffer presented #%d: %dx%d (%s)", present_count,
-                     buffer->width, buffer->height,
-                     zero_copy ? "ahb_zero_copy" : "cpu_copy");
-            }
         }
 
         struct wlr_output_event_present event = {

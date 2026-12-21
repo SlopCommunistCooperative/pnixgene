@@ -356,22 +356,11 @@ static void on_output_frame(struct wl_listener *listener, void *data) {
         return;
     }
 
-    static int frame_count = 0;
-    int n = ++frame_count;
-    bool needs = wlr_scene_output_needs_frame(scene_output);
     bool committed = wlr_scene_output_commit(scene_output, NULL);
-    if (!committed && needs) {
-        static int commit_failures = 0;
-        int f = ++commit_failures;
-        if (f <= 5 || f % 60 == 0) {
-            LOGI_COMP("Scene commit FAILED #%d (output %dx%d)", f,
-                      server->output ? server->output->width : 0,
-                      server->output ? server->output->height : 0);
-        }
-    }
-    if (n <= 5 || n % 600 == 0) {
-        LOGI_COMP("Frame %d: committed=%d needs=%d, output %dx%d", n,
-                  committed, needs,
+    static int frame_count = 0;
+    if (++frame_count <= 5 || frame_count % 600 == 0) {
+        LOGI_COMP("Frame %d: committed=%d, output %dx%d", frame_count,
+                  committed,
                   server->output ? server->output->width : 0,
                   server->output ? server->output->height : 0);
     }
@@ -1155,12 +1144,6 @@ static int on_vsync_event(int fd, uint32_t mask, void *data) {
     }
     if (latest_ns <= 0) {
         return 0;
-    }
-    static int vsync_count = 0;
-    int vsync_index = ++vsync_count;
-    if (vsync_index <= 5 || vsync_index % 120 == 0) {
-        LOGI_COMP("VSync #%d ts=%lld paused=%d output=%p", vsync_index,
-                  (long long)latest_ns, server->paused, (void *)server->output);
     }
     if (!server->paused && server->output) {
         struct android_output *output =

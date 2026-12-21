@@ -8,3 +8,4 @@ bd3faac3fe3d0cf032dfbaadffbf43d6b088f2f93351b24c983d713eb2b1b544  proot-release.
 8f25062ad0f477869af098bf7a3f0347880ee2d8c66744ad23d2b644ff9bf117  wldroid-compositor-0.0.5-pnix9.aar
 f1684030258e969c6f9ac1b1f3d62b3ee821298a209db4aefea613b65b35fe13  wldroid-shims-0.0.5-pnix1.aar
 c89a9e0c4481da47d3d9a5705e6e84bacf80720834449a9b78b805d1e064c39f  wldroid-compositor-0.0.5-pnix10.aar
+fa55e331dfd541950a8e362bbe4d6539c09057c6755b3715f2429d0cbe668fd8  wldroid-compositor-0.0.5-pnix11.aar

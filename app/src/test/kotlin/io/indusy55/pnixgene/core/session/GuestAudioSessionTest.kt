@@ -28,7 +28,7 @@ class GuestAudioSessionTest {
       assertTrue(session.contains("sink_name=pnix_output"))
       assertTrue(session.contains("rate=48000 channels=2 format=s16le"))
       assertFalse("Legacy 25/30 ms starvation values must not remain", session.contains("latency-msec=25"))
-      assertFalse(session.contains("PULSE_LATENCY_MSEC:-30"))
+      assertFalse(session.contains("PULSE_LATENCY_MSEC:-30}"))
 
       val legacy = File(rootfs, "usr/local/bin/pnix-audio-up").readText()
       assertTrue(legacy.contains("--latency-msec=200"))

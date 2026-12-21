@@ -9,7 +9,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>nu.shel.wldroid</groupId>
   <artifactId>wldroid-compositor</artifactId>
-  <version>0.0.5-pnix10</version>
+  <version>0.0.5-pnix11</version>
   <packaging>aar</packaging>
   <name>wldroid-compositor</name>
   <description>Core Wayland compositor with wlroots backend for Android</description>

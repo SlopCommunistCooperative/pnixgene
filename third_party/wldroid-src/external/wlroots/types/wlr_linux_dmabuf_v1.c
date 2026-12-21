@@ -235,14 +235,6 @@ static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buffer,
 		buffer->mapped_size = size + extra;
 	}
 
-	static int access_count = 0;
-	int n = __atomic_add_fetch(&access_count, 1, __ATOMIC_RELAXED);
-	if (n <= 5 || n % 120 == 0) {
-		wlr_log(WLR_INFO, "dmabuf CPU read #%d: mapped=%d fence=%d wait=%.2fms timeout=%d export_errno=%d format=0x%x %dx%d",
-				n, !first_map, saw_fence, wait_ms, timed_out, export_errno,
-				buffer->attributes.format, wlr_buffer->width, wlr_buffer->height);
-	}
-
 	*data = (char *)buffer->mapped_data + extra;
 	*format = buffer->attributes.format;
 	*stride = buffer->attributes.stride[0];
