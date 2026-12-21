@@ -1,5 +1,5 @@
 diff --git a/compositor/native/src/compositor_server.c b/compositor/native/src/compositor_server.c
-index f59eb23..9c289e8 100644
+index f59eb23..fbebbda 100644
 --- a/compositor/native/src/compositor_server.c
 +++ b/compositor/native/src/compositor_server.c
 @@ -138,6 +138,10 @@ static void on_new_output(struct wl_listener *listener, void *data) {
@@ -13,7 +13,28 @@ index f59eb23..9c289e8 100644
      bool commit_ok = wlr_output_commit_state(wlr_output, &state);
      wlr_output_state_finish(&state);
      LOGI_COMP("Enable commit (before init_render): ok=%d, enabled=%d, width=%d, height=%d",
-@@ -479,12 +483,21 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
+@@ -339,9 +343,17 @@ static void on_toplevel_commit(struct wl_listener *listener, void *data) {
+     struct wlr_xdg_surface *xdg_surface = ct->toplevel->base;
+ 
+     if (xdg_surface->initial_commit) {
+-        int w = ct->server->output ? ct->server->output->width : 0;
+-        int h = ct->server->output ? ct->server->output->height : 0;
+-        LOGI_COMP("Toplevel initial_commit: output %dx%d", w, h);
++        float output_scale =
++            ct->server->output && ct->server->output->scale > 0.0f
++                ? ct->server->output->scale
++                : 1.0f;
++        int w = ct->server->output
++                    ? (int)(ct->server->output->width / output_scale)
++                    : 0;
++        int h = ct->server->output
++                    ? (int)(ct->server->output->height / output_scale)
++                    : 0;
++        LOGI_COMP("Toplevel initial_commit: logical output %dx%d (scale %.2f)", w, h, output_scale);
+         if (w > 0 && h > 0) {
+             wlr_xdg_toplevel_set_size(ct->toplevel, w, h);
+             wlr_xdg_toplevel_set_maximized(ct->toplevel, true);
+@@ -479,12 +491,21 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
  
      int old_width = server->output->width;
      int old_height = server->output->height;
@@ -37,7 +58,7 @@ index f59eb23..9c289e8 100644
      wlr_output_commit_state(server->output, &state);
      wlr_output_state_finish(&state);
  
-@@ -492,9 +505,9 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
+@@ -492,9 +513,9 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
      struct compositor_toplevel *ct;
      wl_list_for_each(ct, &server->toplevels, link) {
          if (ct->toplevel->current.fullscreen ||
@@ -50,7 +71,7 @@ index f59eb23..9c289e8 100644
              wlr_scene_node_set_position(&ct->scene_tree->node, 0, 0);
          }
      }
-@@ -629,6 +642,7 @@ struct compositor_server *compositor_server_create(ANativeWindow *window,
+@@ -629,6 +650,7 @@ struct compositor_server *compositor_server_create(ANativeWindow *window,
          wlr_log(WLR_ERROR, "Failed to allocate compositor_server");
          return NULL;
      }
@@ -58,7 +79,7 @@ index f59eb23..9c289e8 100644
  
      /* Route all wlr_log messages to Android logcat instead of stderr. */
      wlr_log_init(WLR_DEBUG, android_wlr_log_callback);
-@@ -978,6 +992,17 @@ void compositor_server_resize_output(struct compositor_server *server,
+@@ -978,6 +1000,17 @@ void compositor_server_resize_output(struct compositor_server *server,
      write(server->resize_pipe[1], &c, 1);
  }
  

@@ -1,15 +1,20 @@
 package io.indusy55.pnixgene.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -28,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +52,7 @@ import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.PnixEnvironment
 import io.indusy55.pnixgene.ui.components.ApplyImmersiveMode
 import io.indusy55.pnixgene.ui.components.DisplaySafeArea
+import io.indusy55.pnixgene.ui.components.DisplaySafeOverlay
 import io.indusy55.pnixgene.ui.components.ErrorNotice
 import io.indusy55.pnixgene.ui.components.Eyebrow
 import io.indusy55.pnixgene.ui.components.PnixCard
@@ -61,6 +69,7 @@ import io.indusy55.pnixgene.ui.launchErrorMessage
 import io.indusy55.pnixgene.ui.theme.MonoSmallStyle
 import io.indusy55.pnixgene.ui.theme.PnixColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import nu.shel.wldroid.compositor.CompositorState
 
@@ -107,77 +116,85 @@ fun AppWindowScreen(
   }
 
   ApplyImmersiveMode(enabled = true)
-  DisplaySafeArea(modifier = modifier.fillMaxSize().background(Color.Black)) {
-    when {
-      !nativeAvailable ->
-        WindowErrorScaffold(
-          title = stringResource(R.string.window_error_title),
-          body = stringResource(R.string.launch_error_wayland_abi),
-          technical = stringResource(R.string.workbench_device_abi, WaylandNative.supportedAbiNote()),
-          primaryText = stringResource(R.string.window_close),
-          onPrimary = onClose,
-          secondaryText = null,
-          onSecondary = null,
-        )
-      target == null || state.loading ->
-        WindowLoadingScaffold(
-          slotNumber = slotNumber,
-          title =
-            stringResource(
-              R.string.window_starting_title,
-              entry?.name ?: target?.desktopId ?: stringResource(R.string.workbench_title),
-            ),
-          body = stringResource(R.string.window_preparing),
-          onClose = onClose,
-        )
-      environment == null || entry == null ->
-        WindowErrorScaffold(
-          title = stringResource(R.string.window_error_title),
-          body =
-            launchErrorMessage(
-              context,
-              state.error ?: io.indusy55.pnixgene.core.model.LaunchError(
-                io.indusy55.pnixgene.core.model.LaunchErrorCode.APP_MISSING,
-              ),
-            ),
-          technical = null,
-          primaryText = stringResource(R.string.action_retry),
-          onPrimary = { viewModel.open(target.envId, target.desktopId) },
-          secondaryText = stringResource(R.string.window_close),
-          onSecondary = onClose,
-        )
-      prepareError != null ->
-        WindowErrorScaffold(
-          title = stringResource(R.string.window_error_title),
-          body = prepareError.orEmpty(),
-          technical = null,
-          primaryText = stringResource(R.string.action_retry),
-          onPrimary = { prepareAttempt++ },
-          secondaryText = stringResource(R.string.window_close),
-          onSecondary = onClose,
-        )
-      prepared == null ->
-        WindowLoadingScaffold(
-          slotNumber = slotNumber,
-          title = stringResource(R.string.window_starting_title, entry.name),
-          body = stringResource(R.string.window_preparing),
-          onClose = onClose,
-        )
-      else -> {
-        val ready = prepared
-        if (ready != null) {
-          AppWindowCompositorHost(
-            prepared = ready,
+  val ready = prepared
+  if (
+    nativeAvailable &&
+      target != null &&
+      !state.loading &&
+      environment != null &&
+      entry != null &&
+      prepareError == null &&
+      ready != null
+  ) {
+    AppWindowCompositorHost(
+      prepared = ready,
+      slotNumber = slotNumber,
+      generation = target.generation,
+      entry = entry,
+      viewModel = viewModel,
+      state = state,
+      resolution = resolution,
+      displayScale = displayScale,
+      onClose = onClose,
+      modifier = modifier.fillMaxSize(),
+    )
+  } else {
+    DisplaySafeArea(modifier = modifier.fillMaxSize().background(Color.Black)) {
+      when {
+        !nativeAvailable ->
+          WindowErrorScaffold(
+            title = stringResource(R.string.window_error_title),
+            body = stringResource(R.string.launch_error_wayland_abi),
+            technical = stringResource(R.string.workbench_device_abi, WaylandNative.supportedAbiNote()),
+            primaryText = stringResource(R.string.window_close),
+            onPrimary = onClose,
+            secondaryText = null,
+            onSecondary = null,
+          )
+        target == null || state.loading ->
+          WindowLoadingScaffold(
             slotNumber = slotNumber,
-            generation = target.generation,
-            entry = entry,
-            viewModel = viewModel,
-            state = state,
-            resolution = resolution,
-            displayScale = displayScale,
+            title =
+              stringResource(
+                R.string.window_starting_title,
+                entry?.name ?: target?.desktopId ?: stringResource(R.string.workbench_title),
+              ),
+            body = stringResource(R.string.window_preparing),
             onClose = onClose,
           )
-        }
+        environment == null || entry == null ->
+          WindowErrorScaffold(
+            title = stringResource(R.string.window_error_title),
+            body =
+              launchErrorMessage(
+                context,
+                state.error ?: io.indusy55.pnixgene.core.model.LaunchError(
+                  io.indusy55.pnixgene.core.model.LaunchErrorCode.APP_MISSING,
+                ),
+              ),
+            technical = null,
+            primaryText = stringResource(R.string.action_retry),
+            onPrimary = { viewModel.open(target.envId, target.desktopId) },
+            secondaryText = stringResource(R.string.window_close),
+            onSecondary = onClose,
+          )
+        prepareError != null ->
+          WindowErrorScaffold(
+            title = stringResource(R.string.window_error_title),
+            body = prepareError.orEmpty(),
+            technical = null,
+            primaryText = stringResource(R.string.action_retry),
+            onPrimary = { prepareAttempt++ },
+            secondaryText = stringResource(R.string.window_close),
+            onSecondary = onClose,
+          )
+        else ->
+          WindowLoadingScaffold(
+            slotNumber = slotNumber,
+            title = stringResource(R.string.window_starting_title, entry?.name.orEmpty()),
+            body = stringResource(R.string.window_preparing),
+            onClose = onClose,
+          )
       }
     }
   }
@@ -289,11 +306,14 @@ private fun AppWindowCompositorHost(
   resolution: DisplayResolution,
   displayScale: DisplayScale,
   onClose: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   val graph = remember(context) { (context.applicationContext as PnixgeneApp).graph }
   var keyboardController by remember { mutableStateOf<WaylandKeyboardController?>(null) }
   var runtimeError by remember { mutableStateOf<String?>(null) }
+  var controlsOpen by rememberSaveable { mutableStateOf(false) }
+  var showKeyboardAfterControls by remember { mutableStateOf(false) }
   val session = rememberCompositorSession(prepared.config)
   val compositorState by session.state.collectAsStateWithLifecycle()
   val sessionToken = remember(prepared) { System.nanoTime() }
@@ -305,8 +325,16 @@ private fun AppWindowCompositorHost(
       }
     }
   }
+  LaunchedEffect(controlsOpen, showKeyboardAfterControls) {
+    if (!controlsOpen && showKeyboardAfterControls) {
+      delay(180)
+      keyboardController?.show()
+      showKeyboardAfterControls = false
+    }
+  }
 
-  Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+  Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+    val density = LocalDensity.current
     WaylandCompositorSurface(
       session = session,
       resolution = resolution,
@@ -316,23 +344,34 @@ private fun AppWindowCompositorHost(
       modifier = Modifier.fillMaxSize(),
     )
 
-    RoundIconButton(
-      icon = PnixIcons.Keyboard,
-      contentDescription = stringResource(R.string.window_keyboard),
-      onClick = { keyboardController?.show() },
-      tint = PnixColors.Cyan,
-      background = PnixColors.Ink.copy(alpha = 0.82f),
-      modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-    )
-    RoundIconButton(
-      icon = PnixIcons.Close,
-      contentDescription = stringResource(R.string.window_close),
-      onClick = onClose,
-      tint = PnixColors.Coral,
-      background = PnixColors.Ink.copy(alpha = 0.82f),
-      modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+    // Zero-visual-footprint edge gesture; keyboard/close controls live in the sheet so no
+    // persistent floating button can cover guest content or steal taps.
+    var edgeDrag by remember { mutableStateOf(0f) }
+    val edgeThreshold = with(density) { 48.dp.toPx() }
+    Box(
+      modifier =
+        Modifier
+          .align(Alignment.CenterStart)
+          .fillMaxHeight()
+          .width(18.dp)
+          .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+              onDragStart = { edgeDrag = 0f },
+              onDragEnd = { edgeDrag = 0f },
+              onDragCancel = { edgeDrag = 0f },
+              onHorizontalDrag = { change, dragAmount ->
+                change.consume()
+                edgeDrag += dragAmount
+                if (edgeDrag >= edgeThreshold) {
+                  controlsOpen = true
+                  edgeDrag = 0f
+                }
+              },
+            )
+          },
     )
 
+    DisplaySafeOverlay(modifier = Modifier.fillMaxSize()) {
     if (state.launching) {
       Surface(
         modifier = Modifier.align(Alignment.Center),
@@ -397,6 +436,66 @@ private fun AppWindowCompositorHost(
           )
         }
       }
+    }
+    }
+
+    if (controlsOpen) {
+      // Stay inside the Activity window so Android never reveals status/navigation bars above
+      // the fullscreen guest when the controls sheet is visible.
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { controlsOpen = false },
+      )
+      DisplaySafeOverlay(modifier = Modifier.fillMaxSize().imePadding()) {
+        Surface(
+          modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+          shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          contentColor = PnixColors.Text,
+          border = BorderStroke(1.dp, PnixColors.OutlineSoft),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp)) {
+            Text(
+              text = entry.name,
+              style = MaterialTheme.typography.titleLarge,
+              color = PnixColors.Text,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = stringResource(R.string.window_slot_badge, slotNumber),
+              style = MonoSmallStyle,
+              color = PnixColors.Muted,
+            )
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton(
+              text = stringResource(R.string.terminal_toggle_keyboard),
+              onClick = {
+                controlsOpen = false
+                showKeyboardAfterControls = true
+              },
+              icon = PnixIcons.Keyboard,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+              text = stringResource(R.string.window_close),
+              onClick = {
+                controlsOpen = false
+                onClose()
+              },
+              icon = PnixIcons.Close,
+              modifier = Modifier.fillMaxWidth(),
+              contentColor = PnixColors.Coral,
+            )
+          }
+        }
+      }
+      BackHandler { controlsOpen = false }
     }
   }
 }

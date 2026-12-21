@@ -8,12 +8,12 @@ Pnixgene 不依赖 root，不使用 VNC，也不依赖 Termux 应用或运行时
 
 - **Debian 13 rootfs**：固定 LXC 快照，支持断点续传、SHA-256 校验、后台解压与初始化。
 - **PnixRoot**：PRoot 5.5.0 增强 fork，适配 Android 内核/信号语义，支持 `--link2symlink` 与静态 loader。
-- **Wayland 显示桥**：WLDroid wlroots 合成器（本地补丁 `third_party/wldroid-maven/patches/` 增加 1/120 精度的输出缩放）+ `libpnix-xwayland.so` 启动器，把 XWayland 和 Wayland 客户端连接到 `ANativeWindow`，无截屏/VNC 编码。`WaylandCompositorSurface` 以真正的 `SurfaceView` 承载合成器；Workbench 与 AppWindow 进入沉浸模式，隐藏 Android 状态栏和导航栏，不叠加会遮挡访客的应用内导航栏/顶栏，并按挖孔/刘海与圆角安全区缩放输出。
-- **分辨率与显示缩放**：**Settings → Display resolution** 提供 Auto、4:3 / 16:10 / 16:9 桌面预设和 20:9 手机预设（`PHONE_HD` / `PHONE_FHD`）。固定预设随窗口方向自动旋转；Auto 跟随安全视口的实际像素与比例。固定分辨率按目标尺寸渲染，SurfaceView 等比 letterbox 到视口，触摸坐标按输出尺寸和缩放比映射到访客逻辑坐标。**Display scale**（0.5×–3×）通过 `wl_output` 缩放与 `wp_fractional_scale_v1` 驱动客户端重排，而不是拉伸 Android 位图。
+- **Wayland 显示桥**：WLDroid wlroots 合成器（本地补丁版本 `0.0.5-pnix3`，见 `third_party/wldroid-maven/patches/`，增加 1/120 精度输出缩放与新 toplevel 逻辑尺寸配置）+ `libpnix-xwayland.so` 启动器，把 XWayland 和 Wayland 客户端连接到 `ANativeWindow`，无截屏/VNC 编码。`WaylandCompositorSurface` 以真正的 `SurfaceView` 承载合成器；Workbench 与 AppWindow 进入沉浸模式，隐藏 Android 状态栏和导航栏，不叠加会遮挡访客的常驻悬浮按钮或系统栏。
+- **分辨率与显示缩放**：**Settings → Display resolution** 提供 Auto、4:3 / 16:10 / 16:9 桌面预设和 20:9 手机预设（`PHONE_HD` / `PHONE_FHD`）。Auto 使用完整屏幕物理像素（平板横屏 3200×2136 即 3200×2136），不扣除安全区；固定预设随窗口方向自动旋转，SurfaceView 以原生输出像素布局后由 Android 视图层等比缩放并居中 letterbox（例如 4K 屏上的 1080p 以 2× 铺满屏幕，而不是留在左上角四分之一）。**Display scale**（0.5×–3×）通过 `wl_output` 缩放与 `wp_fractional_scale_v1` 驱动客户端重排；触摸坐标在原生输出像素空间除以实际生效的输出缩放，层缩放/位移由 Android 反向变换，显示与触摸保持一致。
 - **单应用模式（Single-app）**：所有窗口在同一个 Workbench Activity 内合成。
-- **多窗口模式（Multi-window）**：每个应用使用独立的 `:win1`–`:win4` 槽位进程与 Activity，可被 Android 窗口管理器独立缩放/分屏/自由窗口管理；每个窗口独立沉浸、携带当前显示分辨率与缩放设置，并提供窗口内关闭按钮。
+- **多窗口模式（Multi-window）**：每个应用使用独立的 `:win1`–`:win4` 槽位进程与 Activity，可被 Android 窗口管理器独立缩放/分屏/自由窗口管理；每个窗口独立沉浸、携带当前显示分辨率与缩放设置。键盘与关闭操作放在左缘滑出的窗口内控制面板中，不覆盖访客内容。
 - **终端**：内置 Termux `terminal-emulator` / `terminal-view` 与 JNI `libtermux.so` 的真实 PTY，支持 ANSI/256 色、回滚缓冲、窗口尺寸同步、IME、硬件键盘、捏合字号与扩展键栏；Terminal 保留应用自适应底部导航栏，可在终端与其它顶层页面间直接切换。
-- **输入法与输入桥**：Wayland text-input-v3 + XWayland 输入转发；GUI host 仅在访客通过 text-input-v3 请求输入或用户点击键盘按钮时弹出软键盘，点击画面任意位置不会弹出键盘。指针、触摸、滚轮、硬件键与 IME 文本/删除操作映射到访客逻辑坐标；Android 侧桥接服务处理 XDG `open`、`notify`、剪贴板。Chromium 由启动器自动补 `--no-sandbox --disable-dev-shm-usage --touch-events=enabled`（新 rootfs 同时写入 `/etc/chromium.d/pnixgene`），适应 PRoot fake-root、Android 小容量 `/dev/shm` 与 Wayland touch 输入；Electron 应用通过 `ELECTRON_DISABLE_SANDBOX=1` 禁用沙箱。
+- **输入法与输入桥**：Wayland text-input-v3 + XWayland 输入转发；GUI host 仅在访客通过 text-input-v3 请求输入或用户从控制抽屉/面板点击键盘按钮时弹出软键盘，点击画面任意位置不会弹出键盘。软键盘 Enter/完成键同时支持 `sendKeyEvent`、`commitText("\n")` 与 `performEditorAction` 路径。指针、触摸、滚轮、硬件键与 IME 文本/删除操作映射到访客逻辑坐标；Android 侧桥接服务处理 XDG `open`、`notify`、剪贴板。Chromium 由启动器自动补 `--no-sandbox --disable-dev-shm-usage --touch-events=enabled`（新 rootfs 同时写入 `/etc/chromium.d/pnixgene`），适应 PRoot fake-root、Android 小容量 `/dev/shm` 与 Wayland touch 输入；Electron 应用通过 `ELECTRON_DISABLE_SANDBOX=1` 禁用沙箱。
 - **音频桥**：控制通道 + AAudio PCM 播放/麦克风桥（端口 `47615`/`47616`/`47617`），令牌认证。
 - **Desktop Entry**：扫描 rootfs 内的 `.desktop` 文件，构建应用目录，支持分类过滤、搜索、详情、启动与固定桌面快捷方式。
 - **环境修复**：15 项健康检查（rootfs 身份、关键文件、usr-merge 符号链接、DNS、hosts、APT 源、桥接 helper、令牌、可执行权限、link2symlink、dpkg 状态、XWayland、音频包、runtime、存储空间），可自动修复的项一键修复，并可执行 `dpkg --configure -a`。
@@ -49,8 +49,8 @@ Pnixgene 不依赖 root，不使用 VNC，也不依赖 Termux 应用或运行时
 
 - **为什么不直接用 PRoot 上游？** Android 的 SELinux、ptrace、缺少 `/proc/self/exe` 语义和符号链接限制需要针对性修补；`runtime/proot` 是基于 PRoot 5.5.0 的 fork，`runtime/xwayland/pnix_xwayland.c` 在 `fork/exec Xwayland` 时把 guest 侧 XWayland 包进 PnixRoot 并保留 Wayland/X11 socket FD。
 - **为什么不用 VNC？** WLDroid 直接实现 Wayland 协议并把客户端 buffer 合成到 `ANativeWindow`，避免像素抓取与编码延迟。当前配置 `gpuMode = SOFTWARE`，兼容无 GPU 加速的设备和模拟器。
-- **单应用 / 多窗口**：`WorkbenchViewModel` 在一个 Activity 内维护一个 compositor session；`LaunchRouter` 以轮转方式分配 `WindowSlot1Activity`…`WindowSlot4Activity`（各自独立进程与 taskAffinity），从而让 Chromebook/平板/桌面模式的窗口管理器把每个 Linux 应用当作独立 Android 窗口。`WaylandCompositorSurface` 负责 SurfaceView 的尺寸/letterbox、原生输出模式与缩放、安全区与输入映射；`rememberCompositorSession` 在离开时异步停止合成器，避免阻塞主线程。
-- **GUI 沉浸与安全区**：`ApplyImmersiveMode` 隐藏 Android 状态栏/导航栏并将窗口切入 cutout `ALWAYS` 模式；`DisplaySafeArea` 读取 `WindowInsets` 的挖孔安全边与 `RoundedCorner` 半径，为访客视口和悬浮控件留出安全区。窗口内返回/关闭通过抽屉顶部返回按钮与 AppWindow 关闭按钮提供，同时系统返回仍由 Navigation 3 / Activity 栈处理。
+- **单应用 / 多窗口**：`WorkbenchViewModel` 在一个 Activity 内维护一个 compositor session；`LaunchRouter` 以轮转方式分配 `WindowSlot1Activity`…`WindowSlot4Activity`（各自独立进程与 taskAffinity），从而让 Chromebook/平板/桌面模式的窗口管理器把每个 Linux 应用当作独立 Android 窗口。`WaylandCompositorSurface` 以原生输出尺寸布局 SurfaceView，再通过视图层 `scale/translation` 适配屏幕；原生补丁还将新建 xdg_toplevel 配置为 `output width/scale` 逻辑尺寸。`rememberCompositorSession` 在离开时异步停止合成器，避免阻塞主线程。
+- **GUI 沉浸与控制面板**：`ApplyImmersiveMode` 隐藏 Android 状态栏/导航栏并将窗口切入 cutout `ALWAYS` 模式；`DisplaySafeOverlay` 只给卡片/抽屉/控制面板留出挖孔与圆角安全区，访客画面保持全屏。左缘滑动打开 Activity 窗口内的抽屉/控制面板（左缘 20dp 通过 `setSystemGestureExclusionRects` 避开系统返回手势），包含返回、应用列表、键盘、关闭窗口等操作；面板用 `imePadding()` 浮在输入法上方，且不使用会重新唤出系统栏的 Dialog 窗口。没有常驻悬浮键盘/关闭按钮。
 - **终端 PTY**：`TerminalSessionManager` 按环境复用会话，基于 Termux `TerminalSession` 和 `libtermux.so` 在 PnixRoot 中打开 PTY 并执行 Bash；`TerminalView`/`TerminalEmulator` 负责 ANSI 解析、回滚缓冲、输入法与选择复制。
 - **桥接安全**：guest helper 通过 loopback TCP 和 `/etc/pnix/bridge.token` 与宿主通信；令牌随机生成 32 位十六进制并仅保存在应用私有存储；协议采用行分隔 + Base64 参数。
 - **rootfs 适配**：`RootfsBootstrap` 写入 DNS/hosts/APT 源、bridge helper、profile 与桌面 starter 安装脚本；`EnvironmentRepairer` 复用同一套文件写入逻辑修复缺失项。
@@ -80,8 +80,8 @@ runtime/
   proot/          增强版 PRoot 源码 fork
   xwayland/       XWayland 启动 helper 源码
 scripts/build-native.sh  使用 Android NDK 交叉编译 native 产物
-third_party/wldroid-maven/  本地 Maven 仓库（WLDroid 0.0.5 + license/checksums）
-third_party/wldroid-maven/patches/  WLDroid 分数输出缩放补丁与 checksum 更新说明
+third_party/wldroid-maven/  本地 Maven 仓库（WLDroid 0.0.5 基底 + 补丁版 0.0.5-pnix3 + license/checksums）
+third_party/wldroid-maven/patches/  WLDroid 分数输出缩放与新 toplevel 逻辑尺寸补丁、checksum 更新说明
 third_party/termux/  裁剪后的 Termux terminal-emulator / terminal-view 源码
 app/src/test/     JVM 单测（环境流水线、runtime、Desktop Entry、桥接、终端模拟、分辨率等）
 app/src/androidTest/  Compose instrumentation UI 行为测试
@@ -135,5 +135,6 @@ ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/30.0.16248370" scripts/build-native.sh
 - Wayland 合成使用软件 GPU 路径；需要 guest 内存在 `/usr/bin/Xwayland` 才启用 XWayland，否则应用以纯 Wayland 模式启动。
 - 每个多窗口槽位对应独立进程；最多同时 4 个槽位，新启动会复用槽位。
 - 终端 PTY 与 ANSI 模拟器仅覆盖应用内交互式 shell；显示分辨率与显示缩放作用于 GUI Wayland/X11 会话，不改变终端字符尺寸。
+- Auto 模式让访客画面占满整个物理屏幕，因此访客自身 UI 可能延伸到圆角/挖孔区域；只有 Pnixgene 的抽屉、提示卡和控制面板通过 `DisplaySafeOverlay` 避开安全区。
 - Wayland/XWayland 的 `wp_fractional_scale_v1` 支持取决于访客客户端；不支持分数缩放的旧 X11 客户端可能仍按整数缩放/物理分辨率绘制。安全区圆角适配需要 Android 11+（API 30+）才能读取显示圆角半径。
 - 从 `images.linuxcontainers.org` 安装需要网络；首次安装大小约 86–89 MB（rootfs 压缩包）。

@@ -151,6 +151,36 @@ fun DisplaySafeArea(
   }
 }
 
+/**
+ * Full-bleed GUI hosts keep the guest surface behind the entire window (Auto = screen pixels)
+ * while only app controls/overlays are padded away from cutouts and rounded corners.
+ */
+@Composable
+fun DisplaySafeOverlay(
+  modifier: Modifier = Modifier,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val state = remember { mutableStateOf(DisplaySafeInsets.Zero) }
+  val insets = state.value
+  val density = LocalDensity.current
+  val innerPadding =
+    with(density) {
+      PaddingValues(
+        start = insets.left.toDp(),
+        top = insets.top.toDp(),
+        end = insets.right.toDp(),
+        bottom = insets.bottom.toDp(),
+      )
+    }
+  Box(modifier = modifier) {
+    AndroidView(
+      factory = { context -> SafeInsetsProbe(context, state) },
+      modifier = Modifier.align(Alignment.TopStart).size(1.dp),
+    )
+    Box(modifier = Modifier.fillMaxSize().padding(innerPadding), content = content)
+  }
+}
+
 private class SafeInsetsProbe(
   context: Context,
   private val state: androidx.compose.runtime.MutableState<DisplaySafeInsets>,

@@ -5,19 +5,23 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Pure host geometry for the Wayland output. The SurfaceView is laid out at [viewWidth] x
- * [viewHeight] inside the container with letterboxing offsets [left]/[top]; [modeWidth] x
- * [modeHeight] is the physical output mode sent to wlroots, and input coordinates are multiplied
- * by [coordinateScaleX]/[coordinateScaleY] to become guest logical coordinates
- * (physical output / output scale).
+ * Host geometry for a Wayland output.
+ *
+ * The SurfaceView is laid out at the output's native pixel size
+ * ([modeWidth] x [modeHeight]) so the compositor buffer maps 1:1 to the Android Surface.
+ * [viewScale] then scales that SurfaceView layer into the full window: Auto uses scale 1,
+ * while fixed presets are scaled (up or down, as needed) and centered without stretching.
+ * Touch events arrive in the unscaled SurfaceView coordinate space, so guest logical
+ * coordinates are simply local pixels divided by the output scale.
  */
 data class WaylandViewportGeometry(
   val modeWidth: Int,
   val modeHeight: Int,
-  val viewWidth: Int,
-  val viewHeight: Int,
+  val displayWidth: Int,
+  val displayHeight: Int,
   val left: Int,
   val top: Int,
+  val viewScale: Float,
   val coordinateScaleX: Float,
   val coordinateScaleY: Float,
 )
@@ -32,17 +36,18 @@ fun computeWaylandViewport(
   val height = containerHeight.coerceAtLeast(1)
   val (modeWidth, modeHeight) = resolution.orientedFor(width, height)
   val fit = min(width.toFloat() / modeWidth, height.toFloat() / modeHeight)
-  val viewWidth = max(1, (modeWidth * fit).roundToInt())
-  val viewHeight = max(1, (modeHeight * fit).roundToInt())
+  val displayWidth = max(1, (modeWidth * fit).roundToInt())
+  val displayHeight = max(1, (modeHeight * fit).roundToInt())
   val scale = displayScale.factor
   return WaylandViewportGeometry(
     modeWidth = modeWidth,
     modeHeight = modeHeight,
-    viewWidth = viewWidth,
-    viewHeight = viewHeight,
-    left = (width - viewWidth) / 2,
-    top = (height - viewHeight) / 2,
-    coordinateScaleX = modeWidth / (viewWidth * scale),
-    coordinateScaleY = modeHeight / (viewHeight * scale),
+    displayWidth = displayWidth,
+    displayHeight = displayHeight,
+    left = (width - displayWidth) / 2,
+    top = (height - displayHeight) / 2,
+    viewScale = fit,
+    coordinateScaleX = 1f / scale,
+    coordinateScaleY = 1f / scale,
   )
 }

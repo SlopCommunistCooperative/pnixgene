@@ -15,21 +15,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +59,7 @@ import io.indusy55.pnixgene.core.model.LaunchError
 import io.indusy55.pnixgene.core.model.PnixEnvironment
 import io.indusy55.pnixgene.ui.components.ApplyImmersiveMode
 import io.indusy55.pnixgene.ui.components.DisplaySafeArea
+import io.indusy55.pnixgene.ui.components.DisplaySafeOverlay
 import io.indusy55.pnixgene.ui.components.ErrorNotice
 import io.indusy55.pnixgene.ui.components.Eyebrow
 import io.indusy55.pnixgene.ui.components.MonogramBadge
@@ -79,6 +78,7 @@ import io.indusy55.pnixgene.ui.launchErrorMessage
 import io.indusy55.pnixgene.ui.theme.MonoSmallStyle
 import io.indusy55.pnixgene.ui.theme.PnixColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import nu.shel.wldroid.compositor.CompositorState
 
@@ -132,45 +132,46 @@ fun WorkbenchScreen(
   }
 
   ApplyImmersiveMode(enabled = true)
-  DisplaySafeArea(modifier = modifier.fillMaxSize().background(Color.Black)) {
-    when {
-      !nativeAvailable ->
-        WorkbenchFailureScreen(
-          title = stringResource(R.string.workbench_error_title),
-          body = stringResource(R.string.launch_error_wayland_abi),
-          technical = stringResource(R.string.workbench_device_abi, WaylandNative.supportedAbiNote()),
-          onBack = onBack,
-          modifier = Modifier.fillMaxSize(),
-        )
-      environment == null ->
-        WorkbenchFailureScreen(
-          title = stringResource(R.string.workbench_error_title),
-          body = stringResource(R.string.launch_error_env_missing),
-          technical = null,
-          onBack = onBack,
-          modifier = Modifier.fillMaxSize(),
-        )
-      prepareError != null ->
-        WorkbenchFailureScreen(
-          title = stringResource(R.string.workbench_error_title),
-          body = prepareError.orEmpty(),
-          technical = null,
-          onBack = onBack,
-          onRetry = { prepareAttempt++ },
-          modifier = Modifier.fillMaxSize(),
-        )
-      prepared == null -> WorkbenchPreparingScreen(onBack = onBack, modifier = Modifier.fillMaxSize())
-      else -> {
-        val ready = prepared
-        if (ready != null) {
-          WorkbenchCompositorHost(
-            prepared = ready,
-            viewModel = viewModel,
-            state = state,
-            onOpenApps = onOpenApps,
+  val ready = prepared
+  if (nativeAvailable && environment != null && prepareError == null && ready != null) {
+    // Full-bleed guest surface: Auto resolution equals the physical display pixels. Only the
+    // Compose controls are padded away from cutouts/rounded corners inside the host.
+    WorkbenchCompositorHost(
+      prepared = ready,
+      viewModel = viewModel,
+      state = state,
+      onOpenApps = onOpenApps,
+      modifier = modifier.fillMaxSize(),
+    )
+  } else {
+    DisplaySafeArea(modifier = modifier.fillMaxSize().background(PnixColors.Ink)) {
+      when {
+        !nativeAvailable ->
+          WorkbenchFailureScreen(
+            title = stringResource(R.string.workbench_error_title),
+            body = stringResource(R.string.launch_error_wayland_abi),
+            technical = stringResource(R.string.workbench_device_abi, WaylandNative.supportedAbiNote()),
+            onBack = onBack,
             modifier = Modifier.fillMaxSize(),
           )
-        }
+        environment == null ->
+          WorkbenchFailureScreen(
+            title = stringResource(R.string.workbench_error_title),
+            body = stringResource(R.string.launch_error_env_missing),
+            technical = null,
+            onBack = onBack,
+            modifier = Modifier.fillMaxSize(),
+          )
+        prepareError != null ->
+          WorkbenchFailureScreen(
+            title = stringResource(R.string.workbench_error_title),
+            body = prepareError.orEmpty(),
+            technical = null,
+            onBack = onBack,
+            onRetry = { prepareAttempt++ },
+            modifier = Modifier.fillMaxSize(),
+          )
+        else -> WorkbenchPreparingScreen(onBack = onBack, modifier = Modifier.fillMaxSize())
       }
     }
   }
@@ -284,7 +285,6 @@ private fun WorkbenchFailureScreen(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WorkbenchCompositorHost(
   prepared: PreparedCompositor,
@@ -296,6 +296,7 @@ private fun WorkbenchCompositorHost(
   val context = LocalContext.current
   val graph = remember(context) { (context.applicationContext as PnixgeneApp).graph }
   var drawerOpen by rememberSaveable { mutableStateOf(false) }
+  var showKeyboardAfterDrawer by remember { mutableStateOf(false) }
   var keyboardController by remember { mutableStateOf<WaylandKeyboardController?>(null) }
   var runtimeError by remember { mutableStateOf<String?>(null) }
   val displayResolution by graph.settingsStore.displayResolution.collectAsStateWithLifecycle()
@@ -309,6 +310,14 @@ private fun WorkbenchCompositorHost(
       graph.waylandBridge.endpointFor(session, prepared)?.let { endpoint ->
         viewModel.onEndpointReady(endpoint)
       }
+    }
+  }
+
+  LaunchedEffect(drawerOpen, showKeyboardAfterDrawer) {
+    if (!drawerOpen && showKeyboardAfterDrawer) {
+      delay(180)
+      keyboardController?.show()
+      showKeyboardAfterDrawer = false
     }
   }
 
@@ -350,15 +359,9 @@ private fun WorkbenchCompositorHost(
           },
     )
 
-    RoundIconButton(
-      icon = PnixIcons.Keyboard,
-      contentDescription = stringResource(R.string.workbench_keyboard),
-      onClick = { keyboardController?.show() },
-      tint = PnixColors.Cyan,
-      background = PnixColors.Ink.copy(alpha = 0.82f),
-      modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-    )
-
+    // No persistent floating controls: everything that could obscure or steal taps from the
+    // guest lives in the left-edge drawer. Only transient launch/error cards sit above it.
+    DisplaySafeOverlay(modifier = Modifier.fillMaxSize()) {
     if (runtimeError != null) {
       PnixCard(
         modifier = Modifier.align(Alignment.Center).widthIn(max = 360.dp).padding(20.dp),
@@ -520,24 +523,46 @@ private fun WorkbenchCompositorHost(
         }
       }
     }
+    }
 
     if (drawerOpen) {
-      ModalBottomSheet(
-        onDismissRequest = { drawerOpen = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-      ) {
-        WorkbenchAppDrawer(
-          state = state,
-          onSelect = { desktopId ->
-            drawerOpen = false
-            viewModel.openApp(desktopId)
-          },
-          onOpenApps = {
-            drawerOpen = false
-            onOpenApps()
-          },
-        )
+      // In-window sheet instead of a Dialog: a separate dialog window would make Android
+      // reveal the system status bar over the fullscreen guest.
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { drawerOpen = false },
+      )
+      DisplaySafeOverlay(modifier = Modifier.fillMaxSize().imePadding()) {
+        Surface(
+          modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+          shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          contentColor = PnixColors.Text,
+          border = BorderStroke(1.dp, PnixColors.OutlineSoft),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp)) {
+            WorkbenchAppDrawer(
+              state = state,
+              onSelect = { desktopId ->
+                drawerOpen = false
+                viewModel.openApp(desktopId)
+              },
+              onOpenApps = {
+                drawerOpen = false
+                onOpenApps()
+              },
+              onShowKeyboard = {
+                drawerOpen = false
+                showKeyboardAfterDrawer = true
+              },
+            )
+          }
+        }
       }
+      BackHandler { drawerOpen = false }
     }
   }
 }
@@ -547,6 +572,7 @@ private fun WorkbenchAppDrawer(
   state: WorkbenchUiState,
   onSelect: (String) -> Unit,
   onOpenApps: () -> Unit,
+  onShowKeyboard: () -> Unit,
 ) {
   Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
     Row(
@@ -577,6 +603,13 @@ private fun WorkbenchAppDrawer(
       text = stringResource(R.string.workbench_no_app_body),
       style = MaterialTheme.typography.bodySmall,
       color = PnixColors.Muted,
+    )
+    Spacer(Modifier.height(12.dp))
+    SecondaryButton(
+      text = stringResource(R.string.terminal_toggle_keyboard),
+      onClick = onShowKeyboard,
+      icon = PnixIcons.Keyboard,
+      modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(14.dp))
     when {

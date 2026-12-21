@@ -44,9 +44,13 @@ object WaylandNative {
    * compositor. wl_compositor v6 wl_surface.preferred_buffer_scale and
    * wp_fractional_scale_v1 are driven from the resulting wlr_output state.
    */
-  fun applyOutputScale(scale: Float) {
-    if (!isAvailable()) return
-    runCatching { setOutputScale((scale * 120f).roundToInt().coerceIn(60, 360)) }
+  fun applyOutputScale(scale: Float): Boolean {
+    if (!isAvailable()) return false
+    return runCatching {
+        setOutputScale((scale * 120f).roundToInt().coerceIn(60, 360))
+        true
+      }
+      .getOrDefault(false)
   }
 
   private external fun setOutputScale(scale120: Int)

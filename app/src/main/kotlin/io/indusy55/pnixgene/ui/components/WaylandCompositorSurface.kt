@@ -3,7 +3,10 @@ package io.indusy55.pnixgene.ui.components
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -206,6 +209,7 @@ private class WaylandHostContainer(
   private var outputScale = DisplayScale.NORMAL
   private var baseWidth = 0
   private var baseHeight = 0
+  private var activeInputScale = 1f
   private var surfaceActive = false
   private var surface: Surface? = null
   private var startedOnCurrentSurface = false
@@ -224,6 +228,8 @@ private class WaylandHostContainer(
         appliedBaseWidth = -1
         appliedBaseHeight = -1
         appliedScale120 = -1
+        activeInputScale = 1f
+        refreshInputMapping()
         surfaceView.requestFocus()
         ensureStarted()
       }
@@ -250,8 +256,10 @@ private class WaylandHostContainer(
 
   init {
     setBackgroundColor(Color.BLACK)
-    clipChildren = true
-    clipToPadding = true
+    // The SurfaceView can be laid out at a fixed native output size larger than this container
+    // and scaled via view scale/translation; it must not be clipped to its raw layout bounds.
+    clipChildren = false
+    clipToPadding = false
     val lp =
       FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -279,32 +287,62 @@ private class WaylandHostContainer(
     if (surfaceActive && !startedOnCurrentSurface) ensureStarted()
   }
 
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    super.onLayout(changed, left, top, right, bottom)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && width > 0 && height > 0) {
+      // The left-edge swipe opens the in-app controls drawer. Reserve a narrow strip from the
+      // system back gesture (which otherwise wins at x=0) while the rest of the screen keeps
+      // normal Android back behavior.
+      val strip = (20 * resources.displayMetrics.density).toInt().coerceIn(1, width)
+      systemGestureExclusionRects = listOf(Rect(0, 0, strip, height))
+    }
+  }
+
   private fun updateGeometry(containerWidth: Int, containerHeight: Int) {
     if (containerWidth <= 0 || containerHeight <= 0) return
     val geometry = computeWaylandViewport(containerWidth, containerHeight, resolution, outputScale)
 
     val lp = surfaceView.layoutParams as FrameLayout.LayoutParams
     if (
-      lp.width != geometry.viewWidth ||
-        lp.height != geometry.viewHeight ||
-        lp.leftMargin != geometry.left ||
-        lp.topMargin != geometry.top
+      lp.width != geometry.modeWidth ||
+        lp.height != geometry.modeHeight ||
+        lp.leftMargin != 0 ||
+        lp.topMargin != 0
     ) {
-      lp.width = geometry.viewWidth
-      lp.height = geometry.viewHeight
-      lp.leftMargin = geometry.left
-      lp.topMargin = geometry.top
+      // Lay the SurfaceView out at the compositor's native output size so its buffer maps 1:1
+      // to the Android Surface. The view layer below performs fit-to-window scaling; relying on
+      // SurfaceFlinger to rescale a mismatched buffer leaves fixed resolutions anchored in a
+      // top-left quarter on high-resolution screens.
+      lp.width = geometry.modeWidth
+      lp.height = geometry.modeHeight
+      lp.leftMargin = 0
+      lp.topMargin = 0
       lp.gravity = Gravity.TOP or Gravity.START
-      // Mutating MarginLayoutParams in place avoids requestLayout() during measure; the
-      // following super.onMeasure measures the child with the new dimensions.
     }
+    surfaceView.pivotX = 0f
+    surfaceView.pivotY = 0f
+    surfaceView.scaleX = geometry.viewScale
+    surfaceView.scaleY = geometry.viewScale
+    surfaceView.translationX = geometry.left.toFloat()
+    surfaceView.translationY = geometry.top.toFloat()
 
     baseWidth = geometry.modeWidth
     baseHeight = geometry.modeHeight
-    // View pixels -> guest logical Wayland coordinates (output pixels divided by scale).
-    surfaceView.coordinateScaleX = geometry.coordinateScaleX
-    surfaceView.coordinateScaleY = geometry.coordinateScaleY
+    refreshInputMapping()
     applyCompositorGeometry()
+  }
+
+  /**
+   * View pixels -> guest logical Wayland coordinates. Use [activeInputScale] (the scale the
+   * native compositor accepted) rather than the requested setting, so a failed scale request
+   * never shifts touch input away from the visibly rendered UI.
+   */
+  private fun refreshInputMapping() {
+    // MotionEvents reach the SurfaceView in its raw native-pixel coordinate space (Android
+    // applies the inverse layer scale/translation), so only the output scale divides them.
+    val factor = 1f / activeInputScale.coerceAtLeast(0.1f)
+    surfaceView.coordinateScaleX = factor
+    surfaceView.coordinateScaleY = factor
   }
 
   private fun reportError(error: Throwable) {
@@ -361,8 +399,13 @@ private class WaylandHostContainer(
         }
         val scale120 = outputScale.scale120
         if (scale120 != appliedScale120) {
-          WaylandNative.applyOutputScale(outputScale.factor)
           appliedScale120 = scale120
+          if (WaylandNative.applyOutputScale(outputScale.factor)) {
+            activeInputScale = outputScale.factor
+            refreshInputMapping()
+          } else {
+            reportError(IllegalStateException("Wayland output scale is unavailable"))
+          }
         }
       }
       .onFailure { reportError(it) }
@@ -551,6 +594,7 @@ private class WaylandSurfaceView(
     return object : BaseInputConnection(this, true) {
       override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
         val str = text?.toString() ?: return false
+        if (str == "\n" || str == "\r") return sendEnterKey()
         if (input.hasActiveTextInput()) {
           input.commitText(str)
           return true
@@ -591,6 +635,15 @@ private class WaylandSurfaceView(
             else -> return true
           }
         input.sendKeyEvent(event.keyCode, action, event.eventTime)
+        return true
+      }
+
+      override fun performEditorAction(editorAction: Int): Boolean = sendEnterKey()
+
+      private fun sendEnterKey(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        input.sendKeyEvent(KeyEvent.KEYCODE_ENTER, 0, now)
+        input.sendKeyEvent(KeyEvent.KEYCODE_ENTER, 1, now + 1)
         return true
       }
     }

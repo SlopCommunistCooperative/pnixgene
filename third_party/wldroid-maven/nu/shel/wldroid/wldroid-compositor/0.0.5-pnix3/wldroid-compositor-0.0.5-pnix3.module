@@ -3,7 +3,7 @@
   "component": {
     "group": "nu.shel.wldroid",
     "module": "wldroid-compositor",
-    "version": "0.0.5",
+    "version": "0.0.5-pnix3",
     "attributes": {
       "org.gradle.status": "release"
     }
@@ -33,13 +33,13 @@
       ],
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5.aar",
-          "url": "wldroid-compositor-0.0.5.aar",
-          "size": 1636217,
-          "sha512": "89f99cad814c842a3ab8bd84d21862e99100a97ef0ca67c7b213f4360f765ba41e3ea53384a2f3c6ae172b58f128a49d9c9a4208b104b6a901296cac86ca1b54",
-          "sha256": "7b82eea2f92cbaa9c017898d2b390392f8b82679dd93c25152b207a340783209",
-          "sha1": "ab44c2deb524e5ba03e68f44bb0f331869bd3806",
-          "md5": "cf8d86767595e65e0891307ee58abe27"
+          "name": "wldroid-compositor-0.0.5-pnix3.aar",
+          "url": "wldroid-compositor-0.0.5-pnix3.aar",
+          "size": 1636105,
+          "sha512": "fe5b6e13e5c48bea27eeaafbb4e434d8f303d18c145b8736980781a10310ee536ac52346f2d36d7815ac2c313f880a66bdd47da465159f1a4a8191b87fd8d942",
+          "sha256": "6e2a5baf1eb21e1cb76855235964dc0571438c4423ff0c3c1b56ceb787c3416e",
+          "sha1": "dce76c48f491f0cb1510d22538f6b23814f8fae4",
+          "md5": "1f86dc513089b18ce8cfcd6cc6a6a005"
         }
       ]
     },
@@ -97,13 +97,13 @@
       ],
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5.aar",
-          "url": "wldroid-compositor-0.0.5.aar",
-          "size": 1636217,
-          "sha512": "89f99cad814c842a3ab8bd84d21862e99100a97ef0ca67c7b213f4360f765ba41e3ea53384a2f3c6ae172b58f128a49d9c9a4208b104b6a901296cac86ca1b54",
-          "sha256": "7b82eea2f92cbaa9c017898d2b390392f8b82679dd93c25152b207a340783209",
-          "sha1": "ab44c2deb524e5ba03e68f44bb0f331869bd3806",
-          "md5": "cf8d86767595e65e0891307ee58abe27"
+          "name": "wldroid-compositor-0.0.5-pnix3.aar",
+          "url": "wldroid-compositor-0.0.5-pnix3.aar",
+          "size": 1636105,
+          "sha512": "fe5b6e13e5c48bea27eeaafbb4e434d8f303d18c145b8736980781a10310ee536ac52346f2d36d7815ac2c313f880a66bdd47da465159f1a4a8191b87fd8d942",
+          "sha256": "6e2a5baf1eb21e1cb76855235964dc0571438c4423ff0c3c1b56ceb787c3416e",
+          "sha1": "dce76c48f491f0cb1510d22538f6b23814f8fae4",
+          "md5": "1f86dc513089b18ce8cfcd6cc6a6a005"
         }
       ]
     },
@@ -117,8 +117,8 @@
       },
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5-sources.jar",
-          "url": "wldroid-compositor-0.0.5-sources.jar",
+          "name": "wldroid-compositor-0.0.5-pnix3-sources.jar",
+          "url": "wldroid-compositor-0.0.5-pnix3-sources.jar",
           "size": 7025,
           "sha512": "81083d9894c10682c3046292b1947747a1e836b3c59905d670a05fca3f833997d0f661361a2c3bd737e7080eb3bb4cc2283e719ed42fd8d3346e8327df58e405",
           "sha256": "8b706c7fc1c3a9d5da1341e87a5938f9e0cb01a7bb9fd321f09f0c8a10f42e50",
@@ -137,8 +137,8 @@
       },
       "files": [
         {
-          "name": "wldroid-compositor-0.0.5-javadoc.jar",
-          "url": "wldroid-compositor-0.0.5-javadoc.jar",
+          "name": "wldroid-compositor-0.0.5-pnix3-javadoc.jar",
+          "url": "wldroid-compositor-0.0.5-pnix3-javadoc.jar",
           "size": 309616,
           "sha512": "850116998c004ce3f28761248e04698b1cb37d22ace81ce0e386f6d7400fa6c48268435a07d764d0c6fb32724062f987c05e4e0c3e8fe5b9395f309f05c0b881",
           "sha256": "8d87bfa7514fb2b76284fc3f7aabe492809b86cdb6f9d2d8d32e8feb569777f6",
