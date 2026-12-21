@@ -25,6 +25,8 @@ data class WaylandEndpoint(
   val guestRuntimeDir: String = DEFAULT_GUEST_RUNTIME_DIR,
   /** Host directory containing the X11 Unix socket, bound to /tmp/.X11-unix in the guest. */
   val x11HostDir: String? = null,
+  /** Host Unix socket used by the compositor and VirGL server to register AHardwareBuffers. */
+  val ahbRegistrySocketPath: String? = null,
 ) {
   companion object {
     const val DEFAULT_GUEST_RUNTIME_DIR = "/run/pnix/wayland"
@@ -89,10 +91,9 @@ object ProotCommandBuilder {
         put("PROOT_TMP_DIR", dirs.prootTmpDir)
         if (loaderPath.isNotBlank()) put("PROOT_LOADER", loaderPath)
         put("PROOT_IGNORE_MISSING_BINDINGS", "1")
-        // Android app processes already run under the zygote seccomp filter. Adding PRoot's
-        // SECCOMP_RET_TRACE filter on top of it prevents loader exec on newer releases
-        // (observed on Android 17/API 37); rely on PnixRoot's SIGSYS emulation instead.
-        put("PROOT_NO_SECCOMP", "1")
+        // Seccomp-mode-2 acceleration is kept enabled: PnixRoot resumes only filtered
+        // path syscalls, and translate_syscall() requests a sysexit stop whenever path
+        // translation fails so the kernel cannot overwrite the synthetic error result.
         put("PATH", GUEST_PATH)
       }
     return ProotInvocation(argv = args, environment = processEnv)
@@ -116,7 +117,7 @@ object ProotCommandBuilder {
     env["MOZ_ENABLE_WAYLAND"] = "1"
     env["ELECTRON_NO_SANDBOX"] = "1"
     env["ELECTRON_DISABLE_SANDBOX"] = "1"
-    env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+    // GPU mode env vars are supplied by GuestGpuPlanner; never force llvmpipe here.
     env["PNIX_BRIDGE_PORT"] = BridgeProtocol.CONTROL_PORT.toString()
     if (endpoint != null) {
       env["XDG_RUNTIME_DIR"] = endpoint.guestRuntimeDir

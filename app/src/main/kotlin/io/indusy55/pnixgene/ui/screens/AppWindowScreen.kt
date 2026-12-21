@@ -324,6 +324,10 @@ private fun AppWindowCompositorHost(
   val compositorState by session.state.collectAsStateWithLifecycle()
   val sessionToken = remember(prepared) { System.nanoTime() }
 
+  BackHandler(enabled = !controlsOpen && keyboardController != null) {
+    keyboardController?.sendBack()
+  }
+
   val sessionActive = state.active || state.launching
   DisposableEffect(sessionActive, slotNumber) {
     if (sessionActive) {

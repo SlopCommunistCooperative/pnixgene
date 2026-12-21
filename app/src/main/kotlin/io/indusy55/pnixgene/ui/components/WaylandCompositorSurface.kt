@@ -76,10 +76,13 @@ fun rememberCompositorSession(config: CompositorConfig): CompositorSession {
 class WaylandKeyboardController internal constructor(
   private val showAction: () -> Unit,
   private val hideAction: () -> Unit,
+  private val sendBackAction: () -> Unit,
 ) {
   fun show() = showAction()
 
   fun hide() = hideAction()
+
+  fun sendBack() = sendBackAction()
 }
 
 /**
@@ -244,6 +247,7 @@ fun WaylandCompositorSurface(
       WaylandKeyboardController(
         showAction = { hostRef.get()?.showKeyboard(notifyNative = true) },
         hideAction = { hostRef.get()?.hideKeyboard(notifyNative = true) },
+        sendBackAction = { hostRef.get()?.sendBackKey() },
       )
     }
   DisposableEffect(session) {
@@ -443,6 +447,9 @@ private class WaylandHostContainer(
         refreshInputMapping()
         surfaceView.requestFocus()
         ensureStarted()
+        // Choreographer callbacks stop while the Activity is backgrounded; restart the VSync
+        // chain on the new Surface so the compositor receives frame events immediately.
+        scheduleVsync()
       }
 
       override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -610,8 +617,10 @@ private class WaylandHostContainer(
       appliedScale120 = -1
       appliedRefreshMhz = -1
       applyCompositorGeometry()
+      scheduleVsync()
     } else if (startedOnCurrentSurface) {
       applyCompositorGeometry()
+      scheduleVsync()
     }
   }
 
@@ -651,6 +660,8 @@ private class WaylandHostContainer(
 
   fun hideKeyboard(notifyNative: Boolean) = surfaceView.hideKeyboard(notifyNative)
 
+  fun sendBackKey() = surfaceView.sendBackKey()
+
   fun release() {
     released = true
     surfaceView.holder.removeCallback(surfaceCallback)
@@ -674,6 +685,22 @@ class WaylandSurfaceView(
     isFocusable = true
     isFocusableInTouchMode = true
     holder.setFormat(PixelFormat.OPAQUE)
+  }
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && w > 0 && h > 0) {
+      // Remote desktops need touch input at the screen edges (window furniture, side bars):
+      // ask the platform not to reserve back-gesture strips over the guest surface.
+      runCatching { setSystemGestureExclusionRects(listOf(Rect(0, 0, w, h))) }
+    }
+  }
+
+  /** Translates Android's back action into Escape for the focused guest window. */
+  fun sendBackKey() {
+    val now = SystemClock.uptimeMillis()
+    transport.sendKeyEvent(KeyEvent.KEYCODE_ESCAPE, KeyEvent.ACTION_DOWN, now)
+    transport.sendKeyEvent(KeyEvent.KEYCODE_ESCAPE, KeyEvent.ACTION_UP, now + 1)
   }
 
   private fun guestX(event: MotionEvent, pointerIndex: Int): Float =

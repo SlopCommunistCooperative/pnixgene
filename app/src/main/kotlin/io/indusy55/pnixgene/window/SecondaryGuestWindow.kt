@@ -94,7 +94,12 @@ open class SecondaryGuestWindowActivity : ComponentActivity() {
       this,
       object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
-          moveTaskToBack(true)
+          val view = guestView
+          if (view != null) {
+            view.sendBackKey()
+          } else {
+            moveTaskToBack(true)
+          }
         }
       },
     )

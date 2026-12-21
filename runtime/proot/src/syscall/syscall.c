@@ -138,6 +138,19 @@ void translate_syscall(Tracee *tracee)
 	    set_sysnum(tracee, PR_void);
 	    poke_reg(tracee, SYSARG_RESULT, (word_t) status);
 	    tracee->status = status;
+
+	    /* Under seccomp entry-stop acceleration, entry-only
+	     * syscalls are resumed with PTRACE_CONT, so no syscall-exit
+	     * stop would be reported.  The kernel still runs the
+	     * substituted PR_void syscall and overwrites SYSARG_RESULT,
+	     * turning translation errors (ENOENT/EACCES/...) into bogus
+	     * success values (e.g. a nonexistent openat returning an fd).
+	     * Request one exit stop so translate_syscall_exit() can
+	     * deliver the saved error and restore modified registers. */
+	    if (tracee->restart_how == PTRACE_CONT) {
+		tracee->restart_how = PTRACE_SYSCALL;
+		tracee->sysexit_pending = true;
+	    }
 	} else
 	    tracee->status = 1;
 

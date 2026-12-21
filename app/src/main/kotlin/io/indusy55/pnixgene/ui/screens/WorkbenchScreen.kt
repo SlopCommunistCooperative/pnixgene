@@ -305,6 +305,10 @@ private fun WorkbenchCompositorHost(
   val session = rememberCompositorSession(prepared.config)
   val compositorState by session.state.collectAsStateWithLifecycle()
 
+  BackHandler(enabled = !drawerOpen && keyboardController != null) {
+    keyboardController?.sendBack()
+  }
+
   val sessionActive = state.launching || (state.activeDesktopId != null && state.exitCode == null)
   DisposableEffect(sessionActive) {
     if (sessionActive) BridgeService.acquire(context)

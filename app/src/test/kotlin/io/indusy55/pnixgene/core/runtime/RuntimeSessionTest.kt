@@ -77,7 +77,6 @@ class RuntimeSessionTest {
         "PROOT_TMP_DIR" to "/tmp/proot",
         "PROOT_LOADER" to "/data/lib/libpnix-loader.so",
         "PROOT_IGNORE_MISSING_BINDINGS" to "1",
-        "PROOT_NO_SECCOMP" to "1",
         "PATH" to ProotCommandBuilder.GUEST_PATH,
       ),
       invocation.environment,
