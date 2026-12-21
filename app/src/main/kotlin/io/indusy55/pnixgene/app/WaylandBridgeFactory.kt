@@ -2,6 +2,8 @@ package io.indusy55.pnixgene.app
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
+import android.view.Surface
 import kotlin.math.roundToInt
 import android.system.Os
 import io.indusy55.pnixgene.core.model.PnixEnvironment
@@ -23,6 +25,9 @@ data class PreparedCompositor(
 
 /** Indicates whether this process can load the native wlroots Android compositor. */
 object WaylandNative {
+  const val WINDOW_MODE_SINGLE_FLOATING = 1
+  const val WINDOW_MODE_MULTI_WINDOW = 2
+
   @Volatile private var probed: Boolean? = null
 
   fun isAvailable(): Boolean {
@@ -54,6 +59,136 @@ object WaylandNative {
   }
 
   private external fun setOutputScale(scale120: Int)
+
+  /**
+   * Reports the active display refresh rate to the compositor (mHz). Updates
+   * wl_output mode timing and the fallback frame timer; actual frame pacing is
+   * driven by Android Choreographer VSync from the UI host.
+   */
+  fun applyRefreshRate(refreshHz: Float): Boolean {
+    if (!isAvailable()) return false
+    if (!refreshHz.isFinite() || refreshHz < 1f || refreshHz > 240f) return false
+    return runCatching {
+        setRefreshRate((refreshHz * 1000f).roundToInt().coerceIn(1000, 240000))
+        true
+      }
+      .getOrDefault(false)
+  }
+
+  /** Deliver one Android display VSync timestamp (ns) to the compositor output clock. */
+  external fun notifyVsync(frameTimeNanos: Long)
+
+  private external fun setRefreshRate(refreshMhz: Int)
+
+  /** Selects floating single-app workspace (1) or one-Android-window-per-toplevel (2). */
+  fun applyWindowMode(mode: Int): Boolean {
+    if (!isAvailable()) return false
+    return runCatching {
+        setWindowMode(mode)
+        true
+      }
+      .getOrDefault(false)
+  }
+
+  private external fun setWindowMode(mode: Int)
+
+  /** Polls one queued guest window lifecycle event (OPEN/CLOSE, window id). */
+  fun pollWindowEvent(): Pair<String, Int>? {
+    if (!isAvailable()) return null
+    val raw = runCatching { nativePollWindowEvent() }.getOrNull() ?: return null
+    val parts = raw.split('\t')
+    val windowId = parts.getOrNull(1)?.toIntOrNull() ?: return null
+    return parts[0] to windowId
+  }
+
+  /** Attach an Android Surface from a secondary guest-window Activity to its Wayland toplevel. */
+  fun attachSecondaryWindow(windowId: Int, surface: Surface): Boolean {
+    if (!isAvailable() || windowId <= 0) return false
+    return runCatching { attachSecondaryWindowNative(windowId, surface) }
+      .onFailure { Log.e("PnixSecondary", "attachSecondaryWindow($windowId) failed", it) }
+      .getOrDefault(false)
+  }
+
+  /** Ask the guest application to close the toplevel shown in a secondary Android window. */
+  fun closeSecondaryWindow(windowId: Int) {
+    if (!isAvailable() || windowId <= 0) return
+    runCatching { closeSecondaryWindowNative(windowId) }
+  }
+
+  /** Detach the Android Surface while keeping the guest toplevel alive in the background. */
+  fun detachSecondaryWindow(windowId: Int) {
+    if (!isAvailable() || windowId <= 0) return
+    runCatching { detachSecondaryWindowNative(windowId) }
+  }
+
+  /** Resize the secondary Android output after its Surface changed size. */
+  fun resizeSecondaryWindow(windowId: Int, width: Int, height: Int) {
+    if (!isAvailable() || windowId <= 0 || width <= 0 || height <= 0) return
+    runCatching { resizeSecondaryWindowNative(windowId, width, height) }
+  }
+
+  fun sendTouchForWindow(
+    windowId: Int,
+    id: Int,
+    action: Int,
+    x: Float,
+    y: Float,
+    timestampMs: Long,
+  ) {
+    sendTouchForWindowNative(windowId, id, action, x, y, timestampMs)
+  }
+
+  fun sendPointerMotionForWindow(windowId: Int, x: Float, y: Float, timestampMs: Long) {
+    sendPointerMotionForWindowNative(windowId, x, y, timestampMs)
+  }
+
+  fun sendPointerButtonForWindow(windowId: Int, button: Int, action: Int, timestampMs: Long) {
+    sendPointerButtonForWindowNative(windowId, button, action, timestampMs)
+  }
+
+  fun sendPointerScrollForWindow(windowId: Int, dx: Float, dy: Float, timestampMs: Long) {
+    sendPointerScrollForWindowNative(windowId, dx, dy, timestampMs)
+  }
+
+  private external fun nativePollWindowEvent(): String?
+
+  private external fun attachSecondaryWindowNative(windowId: Int, surface: Surface): Boolean
+
+  private external fun closeSecondaryWindowNative(windowId: Int)
+
+  private external fun detachSecondaryWindowNative(windowId: Int)
+
+  private external fun resizeSecondaryWindowNative(windowId: Int, width: Int, height: Int)
+
+  private external fun sendTouchForWindowNative(
+    windowId: Int,
+    id: Int,
+    action: Int,
+    x: Float,
+    y: Float,
+    timestampMs: Long,
+  )
+
+  private external fun sendPointerMotionForWindowNative(
+    windowId: Int,
+    x: Float,
+    y: Float,
+    timestampMs: Long,
+  )
+
+  private external fun sendPointerButtonForWindowNative(
+    windowId: Int,
+    button: Int,
+    action: Int,
+    timestampMs: Long,
+  )
+
+  private external fun sendPointerScrollForWindowNative(
+    windowId: Int,
+    dx: Float,
+    dy: Float,
+    timestampMs: Long,
+  )
 }
 
 /**

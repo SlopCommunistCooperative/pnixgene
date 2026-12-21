@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -23,6 +25,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
             android:exported="true"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
@@ -33,8 +36,21 @@
         </activity>
 
         <!-- Opens and installs Debian .deb packages selected from a file manager, browser or picker. -->
+
+        <!-- Single-app Wayland desktop is its own Activity/task, distinct from the launcher. -->
+        <activity
+            android:name=".WorkbenchActivity"
+            android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="io.indusy55.pnixgene.workbench"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
         <activity
             android:name=".deb.DebPackageActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
             android:exported="true"
             android:label="@string/deb_title"
             android:theme="@style/Theme.Pnixgene"
@@ -102,60 +118,158 @@
 
         <service
             android:name=".bridge.BridgeService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".window.WindowSlot1KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:process=":win1" />
+
+        <service
+            android:name=".window.WindowSlot2KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:process=":win2" />
+
+        <service
+            android:name=".window.WindowSlot3KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:process=":win3" />
+
+        <service
+            android:name=".window.WindowSlot4KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:process=":win4" />
+
+        <service
+            android:name=".window.WindowSlot1CompositorService"
+            android:exported="false"
+            android:process=":win1" />
+
+        <service
+            android:name=".window.WindowSlot2CompositorService"
+            android:exported="false"
+            android:process=":win2" />
+
+        <service
+            android:name=".window.WindowSlot3CompositorService"
+            android:exported="false"
+            android:process=":win3" />
+
+        <service
+            android:name=".window.WindowSlot4CompositorService"
+            android:exported="false"
+            android:process=":win4" />
 
         <!-- Base class for multi-window slots. Each slot runs in its own process because the
              wlroots-backed Wayland compositor holds one native instance per process. -->
         <activity
             android:name=".window.AppWindowActivity"
             android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
             android:exported="false"
             android:resizeableActivity="true"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <activity
             android:name=".window.WindowSlot1Activity"
             android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
             android:excludeFromRecents="false"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":win1"
             android:resizeableActivity="true"
             android:taskAffinity="io.indusy55.pnixgene.slot1"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot1ChildActivity"
+            android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:process=":win1client"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <activity
             android:name=".window.WindowSlot2Activity"
             android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
             android:excludeFromRecents="false"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":win2"
             android:resizeableActivity="true"
             android:taskAffinity="io.indusy55.pnixgene.slot2"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot2ChildActivity"
+            android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:process=":win2client"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <activity
             android:name=".window.WindowSlot3Activity"
             android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
             android:excludeFromRecents="false"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":win3"
             android:resizeableActivity="true"
             android:taskAffinity="io.indusy55.pnixgene.slot3"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot3ChildActivity"
+            android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:process=":win3client"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <activity
             android:name=".window.WindowSlot4Activity"
             android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
             android:excludeFromRecents="false"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":win4"
             android:resizeableActivity="true"
             android:taskAffinity="io.indusy55.pnixgene.slot4"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <activity
+            android:name=".window.WindowSlot4ChildActivity"
+            android:autoRemoveFromRecents="false"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|colorMode|fontScale"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:process=":win4client"
+            android:resizeableActivity="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <activity
             android:name=".shortcut.ShortcutLaunchActivity"

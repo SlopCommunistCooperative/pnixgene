@@ -26,7 +26,7 @@ class AudioTrackPcmSink : PcmSink {
         AudioFormat.ENCODING_PCM_16BIT,
       )
     if (minBuffer <= 0) throw IOException("AudioTrack min buffer unavailable: $minBuffer")
-    val bufferSize = maxOf(minBuffer, PCM_PLAY_CHUNK_BYTES * 4)
+    val bufferSize = maxOf(minBuffer, PCM_PLAY_CHUNK_BYTES * 2)
     val audioTrack =
       AudioTrack.Builder()
         .setAudioAttributes(
@@ -46,6 +46,7 @@ class AudioTrackPcmSink : PcmSink {
         )
         .setBufferSizeInBytes(bufferSize)
         .setTransferMode(AudioTrack.MODE_STREAM)
+        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
         .build()
     if (audioTrack.state != AudioTrack.STATE_INITIALIZED) {
       audioTrack.release()

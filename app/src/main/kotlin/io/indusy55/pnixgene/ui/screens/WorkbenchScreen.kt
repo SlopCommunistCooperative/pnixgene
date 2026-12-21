@@ -54,6 +54,7 @@ import io.indusy55.pnixgene.app.PreparedCompositor
 import io.indusy55.pnixgene.app.WaylandNative
 import io.indusy55.pnixgene.app.WorkbenchUiState
 import io.indusy55.pnixgene.app.WorkbenchViewModel
+import io.indusy55.pnixgene.bridge.BridgeService
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.model.LaunchError
 import io.indusy55.pnixgene.core.model.PnixEnvironment
@@ -304,6 +305,12 @@ private fun WorkbenchCompositorHost(
   val session = rememberCompositorSession(prepared.config)
   val compositorState by session.state.collectAsStateWithLifecycle()
 
+  val sessionActive = state.launching || (state.activeDesktopId != null && state.exitCode == null)
+  DisposableEffect(sessionActive) {
+    if (sessionActive) BridgeService.acquire(context)
+    onDispose { if (sessionActive) BridgeService.release(context) }
+  }
+
   LaunchedEffect(compositorState) {
     viewModel.onCompositorState(compositorState)
     if (compositorState == CompositorState.RUNNING) {
@@ -327,6 +334,7 @@ private fun WorkbenchCompositorHost(
       session = session,
       resolution = displayResolution,
       displayScale = displayScale,
+      windowMode = WaylandNative.WINDOW_MODE_SINGLE_FLOATING,
       onClientCountChange = viewModel::onClientCount,
       onKeyboardControllerChange = { keyboardController = it },
       onRuntimeError = { runtimeError = it },

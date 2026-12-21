@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +47,7 @@ import io.indusy55.pnixgene.app.AppWindowUiState
 import io.indusy55.pnixgene.app.AppWindowViewModel
 import io.indusy55.pnixgene.app.PreparedCompositor
 import io.indusy55.pnixgene.app.WaylandNative
+import io.indusy55.pnixgene.bridge.BridgeService
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.DisplayScale
@@ -68,8 +70,12 @@ import io.indusy55.pnixgene.ui.components.rememberCompositorSession
 import io.indusy55.pnixgene.ui.launchErrorMessage
 import io.indusy55.pnixgene.ui.theme.MonoSmallStyle
 import io.indusy55.pnixgene.ui.theme.PnixColors
+import io.indusy55.pnixgene.window.GuestKeepAliveService
+import io.indusy55.pnixgene.window.SecondaryWindowRegistry
+import io.indusy55.pnixgene.window.SlotBrokerBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import nu.shel.wldroid.compositor.CompositorState
 
@@ -318,10 +324,39 @@ private fun AppWindowCompositorHost(
   val compositorState by session.state.collectAsStateWithLifecycle()
   val sessionToken = remember(prepared) { System.nanoTime() }
 
+  val sessionActive = state.active || state.launching
+  DisposableEffect(sessionActive, slotNumber) {
+    if (sessionActive) {
+      BridgeService.acquire(context)
+      GuestKeepAliveService.start(context, slotNumber)
+    }
+    onDispose {
+      if (sessionActive) {
+        BridgeService.release(context)
+        GuestKeepAliveService.stop(context, slotNumber)
+      }
+    }
+  }
+
   LaunchedEffect(compositorState) {
     if (compositorState == CompositorState.RUNNING) {
       graph.waylandBridge.endpointFor(session, prepared)?.let { endpoint ->
         viewModel.onEndpointReady(generation, sessionToken, endpoint)
+      }
+    }
+  }
+  LaunchedEffect(compositorState, slotNumber) {
+    if (compositorState != CompositorState.RUNNING) return@LaunchedEffect
+    while (isActive) {
+      val event = WaylandNative.pollWindowEvent()
+      if (event == null) {
+        delay(100)
+        continue
+      }
+      val (kind, windowId) = event
+      when (kind) {
+        "OPEN" -> SecondaryWindowRegistry.launch(context, slotNumber, windowId)
+        "CLOSE" -> SlotBrokerBridge.notifyClosed(windowId)
       }
     }
   }
@@ -339,6 +374,7 @@ private fun AppWindowCompositorHost(
       session = session,
       resolution = resolution,
       displayScale = displayScale,
+      windowMode = WaylandNative.WINDOW_MODE_MULTI_WINDOW,
       onKeyboardControllerChange = { keyboardController = it },
       onRuntimeError = { runtimeError = it },
       modifier = Modifier.fillMaxSize(),

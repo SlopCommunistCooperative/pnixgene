@@ -53,19 +53,10 @@ class SettingsStore(private val prefs: SharedPreferences) {
     _displayScale.value = scale
   }
 
-  /** Reserves the next multi-window slot (1..4) across all app processes. */
-  @Synchronized
-  fun allocateWindowSlot(): Int {
-    val sequence = prefs.getLong(KEY_WINDOW_SEQUENCE, 0L)
-    prefs.edit().putLong(KEY_WINDOW_SEQUENCE, sequence + 1L).commit()
-    return WindowSlots.slotForLaunch(sequence)
-  }
-
   private companion object {
     const val KEY_LAUNCH_MODE = "launch_mode"
     const val KEY_AUDIO_ENABLED = "audio_bridge_enabled"
     const val KEY_DISPLAY_RESOLUTION = "display_resolution"
     const val KEY_DISPLAY_SCALE = "display_scale"
-    const val KEY_WINDOW_SEQUENCE = "multi_window_sequence"
   }
 }

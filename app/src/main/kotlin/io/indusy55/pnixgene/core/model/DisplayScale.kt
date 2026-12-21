@@ -13,6 +13,9 @@ enum class DisplayScale(val factor: Float) {
   LARGER(1.5f),
   LARGE_175(1.75f),
   DOUBLE(2f),
+  LARGE_225(2.25f),
+  LARGE_25(2.5f),
+  LARGE_275(2.75f),
   TRIPLE(3f);
 
   val percent: Int
@@ -28,6 +31,9 @@ enum class DisplayScale(val factor: Float) {
         LARGER -> "1.5×"
         LARGE_175 -> "1.75×"
         DOUBLE -> "2×"
+        LARGE_225 -> "2.25×"
+        LARGE_25 -> "2.5×"
+        LARGE_275 -> "2.75×"
         TRIPLE -> "3×"
       }
 

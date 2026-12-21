@@ -401,6 +401,10 @@
     <string name="environment_detail_deb_body">将本地 .deb 安装到此环境：APT 会解析并下载仓库依赖，然后以非交互方式执行 dpkg 配置。</string>
     <string name="environment_detail_deb_action">安装 .deb 软件包</string>
 
+    <!-- Background session -->
+    <string name="session_foreground_channel">后台会话</string>
+    <string name="session_foreground_text">Linux 应用与音频正在后台运行。</string>
+
     <!-- Shortcut trampoline -->
     <string name="shortcut_missing">固定的应用当前不可用。请打开 Pnixgene 后重试。</string>
 </resources>

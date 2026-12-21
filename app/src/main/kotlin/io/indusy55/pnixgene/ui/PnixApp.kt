@@ -50,7 +50,6 @@ import io.indusy55.pnixgene.R
 import io.indusy55.pnixgene.app.MainViewModel
 import io.indusy55.pnixgene.app.PinResult
 import io.indusy55.pnixgene.app.WaylandNative
-import io.indusy55.pnixgene.app.WorkbenchViewModel
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.core.model.LxcDebian13
@@ -65,7 +64,6 @@ import io.indusy55.pnixgene.ui.screens.EnvironmentsScreen
 import io.indusy55.pnixgene.ui.screens.OverviewScreen
 import io.indusy55.pnixgene.ui.screens.SettingsScreen
 import io.indusy55.pnixgene.ui.screens.TerminalScreen
-import io.indusy55.pnixgene.ui.screens.WorkbenchScreen
 import io.indusy55.pnixgene.ui.theme.PnixColors
 import kotlinx.coroutines.launch
 
@@ -115,12 +113,8 @@ fun PnixgeneApp(vm: MainViewModel) {
   val packageTask by vm.packageTaskState.collectAsStateWithLifecycle()
   val launchRequest by vm.launchRequest.collectAsStateWithLifecycle()
 
-  val currentKey = backStack.lastOrNull()
   val topLevelKeys = remember { topLevelDestinations.mapTo(mutableSetOf()) { it.key } }
   val selectedTop = backStack.lastOrNull { it in topLevelKeys } ?: OverviewKey
-  // GUI Workbench is the only fullscreen destination; top-level screens such as Terminal keep
-  // the app's NavigationSuite chrome so users can switch destinations directly.
-  val showChrome = currentKey !is WorkbenchKey
 
   fun showMessage(text: String) {
     scope.launch {
@@ -138,8 +132,8 @@ fun PnixgeneApp(vm: MainViewModel) {
 
   LaunchedEffect(launchRequest) {
     val request = launchRequest ?: return@LaunchedEffect
-    if (backStack.lastOrNull() !is WorkbenchKey) {
-      backStack.add(WorkbenchKey(envId = request.envId, desktopId = request.desktopId))
+    if (!graph.launchRouter.launchWorkbench(request.envId, request.desktopId)) {
+      showMessage(context.getString(R.string.launch_window_failed))
     }
     vm.consumeLaunchRequest()
   }
@@ -189,7 +183,11 @@ fun PnixgeneApp(vm: MainViewModel) {
 
   val launchApp: (PnixEnvironment, DesktopEntry) -> Unit = { environment, entry ->
     when (launchMode) {
-      LaunchMode.SINGLE_APP -> backStack.add(WorkbenchKey(envId = environment.id, desktopId = entry.id))
+      LaunchMode.SINGLE_APP -> {
+        if (!graph.launchRouter.launchWorkbench(environment.id, entry.id)) {
+          showMessage(context.getString(R.string.launch_window_failed))
+        }
+      }
       LaunchMode.MULTI_WINDOW -> {
         val slot = graph.launchRouter.launchInNewWindow(environment.id, entry.id)
         if (slot == null) showMessage(context.getString(R.string.launch_window_failed))
@@ -245,7 +243,11 @@ fun PnixgeneApp(vm: MainViewModel) {
           vm.selectTerminalEnvironment(envId)
           navigateTopLevel(TerminalKey)
         },
-        onOpenWorkbench = { envId -> backStack.add(WorkbenchKey(envId = envId, desktopId = null)) },
+        onOpenWorkbench = { envId ->
+          if (!graph.launchRouter.launchWorkbench(envId)) {
+            showMessage(context.getString(R.string.launch_window_failed))
+          }
+        },
         onOpenHealth = { envId -> backStack.add(EnvironmentDetailKey(envId)) },
         onBrowseApps = { navigateTopLevel(AppsKey) },
         onOpenApp = launchApp,
@@ -276,7 +278,11 @@ fun PnixgeneApp(vm: MainViewModel) {
           vm.selectTerminalEnvironment(key.envId)
           navigateTopLevel(TerminalKey)
         },
-        onOpenWorkbench = { backStack.add(WorkbenchKey(envId = key.envId, desktopId = null)) },
+        onOpenWorkbench = {
+          if (!graph.launchRouter.launchWorkbench(key.envId)) {
+            showMessage(context.getString(R.string.launch_window_failed))
+          }
+        },
         onRunHealthCheck = { vm.runHealthCheck(key.envId) },
         onRepair = { ids -> vm.repairEnvironment(key.envId, ids) },
         onRunDpkgRepair = { vm.runDpkgConfigure(key.envId) },
@@ -358,58 +364,28 @@ fun PnixgeneApp(vm: MainViewModel) {
       )
     }
 
-    entry<WorkbenchKey> { key ->
-      val workbenchViewModel: WorkbenchViewModel = viewModel { WorkbenchViewModel(appContext) }
-      WorkbenchScreen(
-        envId = key.envId,
-        pendingDesktopId = key.desktopId,
-        environments = environments,
-        viewModel = workbenchViewModel,
-        onBack = handleBack,
-        onOpenApps = { navigateTopLevel(AppsKey) },
-      )
-    }
   }
 
-  if (showChrome) {
-    NavigationSuiteScaffold(
-      navigationSuiteItems = {
-        topLevelDestinations.forEach { destination ->
-          item(
-            selected = selectedTop == destination.key,
-            onClick = { navigateTopLevel(destination.key) },
-            icon = { Icon(imageVector = destination.icon, contentDescription = null) },
-            label = {
-              Text(
-                text = stringResource(destination.labelRes),
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-              )
-            },
-          )
-        }
-      },
-    ) {
-      Box(modifier = Modifier.fillMaxSize().background(PnixColors.Ink)) {
-        NavDisplay(
-          backStack = backStack,
-          onBack = handleBack,
-          entryProvider = provider,
-          modifier = Modifier.fillMaxSize(),
-        )
-        SnackbarHost(
-          hostState = snackbarHostState,
-          modifier =
-            Modifier
-              .align(Alignment.BottomCenter)
-              .navigationBarsPadding()
-              .padding(16.dp),
+  NavigationSuiteScaffold(
+    navigationSuiteItems = {
+      topLevelDestinations.forEach { destination ->
+        item(
+          selected = selectedTop == destination.key,
+          onClick = { navigateTopLevel(destination.key) },
+          icon = { Icon(imageVector = destination.icon, contentDescription = null) },
+          label = {
+            Text(
+              text = stringResource(destination.labelRes),
+              style = MaterialTheme.typography.labelSmall,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
         )
       }
-    }
-  } else {
+    },
+  ) {
     Box(modifier = Modifier.fillMaxSize().background(PnixColors.Ink)) {
       NavDisplay(
         backStack = backStack,
@@ -422,7 +398,7 @@ fun PnixgeneApp(vm: MainViewModel) {
         modifier =
           Modifier
             .align(Alignment.BottomCenter)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .navigationBarsPadding()
             .padding(16.dp),
       )
     }

@@ -1,0 +1,2225 @@
+diff --git a/compositor/native/src/android_output.c b/compositor/native/src/android_output.c
+index 6e358a6..bb71ca6 100644
+--- a/compositor/native/src/android_output.c
++++ b/compositor/native/src/android_output.c
+@@ -9,6 +9,7 @@
+  *
+  * Frame pacing uses a wl_event_loop timer that fires every ~16 ms (60 Hz).
+  */
++#include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
+@@ -148,6 +149,10 @@ static bool commit_cpu_copy(struct android_output *output,
+ 
+ static int frame_timer_handler(void *data) {
+     struct android_output *output = data;
++    if (output->vsync_driven) {
++        /* Choreographer owns frame pacing; never re-arm the fallback timer. */
++        return 0;
++    }
+     static int timer_count = 0;
+     if (++timer_count <= 5 || timer_count % 60 == 0) {
+         LOGD("frame_timer_handler #%d: enabled=%d, frame_pending=%d",
+@@ -217,11 +222,13 @@ static bool output_commit(struct wlr_output *wlr_output,
+     if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
+         struct wlr_buffer *buffer = state->buffer;
+         bool presented = false;
++        bool zero_copy = false;
+ 
+         /* Try zero-copy AHB path first. */
+         struct ahb_buffer *abuf = ahb_buffer_try_from_wlr(buffer);
+         if (abuf) {
+             presented = commit_ahb_surface_control(output, abuf);
++            zero_copy = presented;
+         }
+ 
+         /* Fallback: CPU copy via ANativeWindow_lock. */
+@@ -232,8 +239,9 @@ static bool output_commit(struct wlr_output *wlr_output,
+         if (presented) {
+             static int present_count = 0;
+             if (++present_count <= 5 || present_count % 60 == 0) {
+-                LOGI("Buffer presented #%d: %dx%d (cpu_copy)", present_count,
+-                     buffer->width, buffer->height);
++                LOGI("Buffer presented #%d: %dx%d (%s)", present_count,
++                     buffer->width, buffer->height,
++                     zero_copy ? "ahb_zero_copy" : "cpu_copy");
+             }
+         }
+ 
+@@ -245,8 +253,10 @@ static bool output_commit(struct wlr_output *wlr_output,
+         wlr_output_send_present(wlr_output, &event);
+     }
+ 
+-    /* Re-arm the frame timer so the next frame is requested. */
+-    wl_event_source_timer_update(output->frame_timer, output->frame_delay_ms);
++    /* Re-arm the fallback timer only when VSync pacing is not active. */
++    if (!output->vsync_driven) {
++        wl_event_source_timer_update(output->frame_timer, output->frame_delay_ms);
++    }
+ 
+     return true;
+ }
+@@ -277,8 +287,11 @@ static void output_destroy(struct wlr_output *wlr_output) {
+ /* ------------------------------------------------------------------ */
+ 
+ void android_output_detach_window(struct android_output *output) {
++    if (!output) return;
+     /* Disarm frame timer so no more frames fire while detached. */
+-    wl_event_source_timer_update(output->frame_timer, 0);
++    if (output->frame_timer) {
++        wl_event_source_timer_update(output->frame_timer, 0);
++    }
+ 
+     /* Disable the wlr_output. */
+     struct wlr_output_state state;
+@@ -304,6 +317,12 @@ void android_output_detach_window(struct android_output *output) {
+ 
+ void android_output_attach_window(struct android_output *output,
+                                   ANativeWindow *window) {
++    if (!output || !window) return;
++    /* A previous Surface may still be referenced (e.g. retargeting after a
++     * SurfaceView recreation without an explicit detach); release it first. */
++    if (output->native_window) {
++        android_output_detach_window(output);
++    }
+     /* Acquire new window reference. */
+     ANativeWindow_acquire(window);
+     output->native_window = window;
+@@ -324,12 +343,48 @@ void android_output_attach_window(struct android_output *output,
+     wlr_output_commit_state(&output->wlr_output, &state);
+     wlr_output_state_finish(&state);
+ 
+-    /* Re-arm frame timer. */
+-    wl_event_source_timer_update(output->frame_timer, output->frame_delay_ms);
++    /* Re-arm fallback timer only if Choreographer does not drive frames. */
++    if (!output->vsync_driven) {
++        wl_event_source_timer_update(output->frame_timer,
++                                     output->frame_delay_ms);
++    }
+ 
+-    LOGI("Output attached: %dx%d, frame_delay=%dms",
++    LOGI("Output attached: %dx%d, frame_delay=%dms, vsync_driven=%d",
+          output->wlr_output.width, output->wlr_output.height,
+-         output->frame_delay_ms);
++         output->frame_delay_ms, output->vsync_driven);
++}
++
++void android_output_on_vsync(struct android_output *output,
++                             int64_t frame_time_nanos) {
++    if (!output || !output->native_window || !output->wlr_output.enabled) {
++        return;
++    }
++    if (!output->vsync_driven) {
++        output->vsync_driven = true;
++        if (output->frame_timer) {
++            wl_event_source_timer_update(output->frame_timer, 0);
++        }
++        LOGI("Frame clock switched to Android Choreographer VSync");
++    }
++    output->last_vsync_ns = frame_time_nanos;
++    wlr_output_send_frame(&output->wlr_output);
++}
++
++void android_output_set_refresh_rate(struct android_output *output,
++                                     int refresh_mhz) {
++    if (!output || refresh_mhz < 1000) {
++        return;
++    }
++    if (refresh_mhz > 240000) {
++        refresh_mhz = 240000;
++    }
++    int delay_ms = (int)lround(1000.0 * 1000.0 / (double)refresh_mhz);
++    if (delay_ms < 1) {
++        delay_ms = 1;
++    }
++    output->frame_delay_ms = delay_ms;
++    LOGI("Refresh rate set: %d mHz (fallback frame_delay=%dms)",
++         refresh_mhz, delay_ms);
+ }
+ 
+ struct wlr_output *android_output_create(struct android_backend *backend,
+diff --git a/compositor/native/src/android_output.h b/compositor/native/src/android_output.h
+index d2d954d..e420e8d 100644
+--- a/compositor/native/src/android_output.h
++++ b/compositor/native/src/android_output.h
+@@ -27,7 +27,9 @@ struct android_output {
+     void *surface_control;
+ 
+     struct wl_event_source *frame_timer;
+-    int frame_delay_ms;              /* 1000 / 60 ≈ 16 ms */
++    int frame_delay_ms;              /* fallback timer interval */
++    bool vsync_driven;               /* Android Choreographer drives frames */
++    int64_t last_vsync_ns;
+ };
+ 
+ /**
+@@ -56,4 +58,16 @@ void android_output_detach_window(struct android_output *output);
+ void android_output_attach_window(struct android_output *output,
+                                   ANativeWindow *window);
+ 
++/**
++ * Drive one frame from an Android Choreographer VSync. First call switches
++ * the output from the internal fallback timer to the display VSync clock.
++ * Must be called on the compositor event-loop thread.
++ */
++void android_output_on_vsync(struct android_output *output,
++                             int64_t frame_time_nanos);
++
++/** Update fallback timer interval (mHz) so it matches the active display. */
++void android_output_set_refresh_rate(struct android_output *output,
++                                     int refresh_mhz);
++
+ #endif /* ANDROID_OUTPUT_H */
+diff --git a/compositor/native/src/compositor_server.c b/compositor/native/src/compositor_server.c
+index f59eb23..a8c3329 100644
+--- a/compositor/native/src/compositor_server.c
++++ b/compositor/native/src/compositor_server.c
+@@ -124,11 +124,178 @@ static void handle_client_created(struct wl_listener *listener, void *data) {
+ /* Event handlers                                                      */
+ /* ------------------------------------------------------------------ */
+ 
++#define WINDOW_EVENT_RING_SIZE 32
++#define WINDOW_EVENT_RING_MASK (WINDOW_EVENT_RING_SIZE - 1)
++
++static void push_window_event(struct compositor_server *server,
++                              int type, int window_id) {
++    unsigned int head =
++        __atomic_load_n(&server->window_event_head, __ATOMIC_RELAXED);
++    unsigned int tail =
++        __atomic_load_n(&server->window_event_tail, __ATOMIC_ACQUIRE);
++    if (((head + 1) & WINDOW_EVENT_RING_MASK) ==
++        (tail & WINDOW_EVENT_RING_MASK)) {
++        wlr_log(WLR_ERROR, "window event ring full; dropping event");
++        return;
++    }
++    struct compositor_window_event_record *record =
++        &server->window_events[head & WINDOW_EVENT_RING_MASK];
++    record->type = type;
++    record->window_id = window_id;
++    __atomic_store_n(&server->window_event_head,
++                     (head + 1) & WINDOW_EVENT_RING_MASK, __ATOMIC_RELEASE);
++}
++
++int compositor_server_poll_window_event(struct compositor_server *server,
++                                        int *type, int *window_id) {
++    if (!server) return 0;
++    unsigned int tail =
++        __atomic_load_n(&server->window_event_tail, __ATOMIC_RELAXED);
++    unsigned int head =
++        __atomic_load_n(&server->window_event_head, __ATOMIC_ACQUIRE);
++    if (tail == head) return 0;
++    struct compositor_window_event_record *record =
++        &server->window_events[tail & WINDOW_EVENT_RING_MASK];
++    if (type) *type = record->type;
++    if (window_id) *window_id = record->window_id;
++    __atomic_store_n(&server->window_event_tail,
++                     (tail + 1) & WINDOW_EVENT_RING_MASK, __ATOMIC_RELEASE);
++    return 1;
++}
++
++struct wlr_scene *compositor_server_scene_for_window(
++        struct compositor_server *server, int window_id) {
++    if (!server) return NULL;
++    if (window_id <= 0) return server->scene;
++    struct compositor_display *d;
++    wl_list_for_each(d, &server->aux_displays, link) {
++        if (d->window_id == window_id) return d->scene;
++    }
++    return NULL;
++}
++
++static void on_aux_output_request_state(struct wl_listener *listener,
++                                        void *data) {
++    (void)listener;
++    struct wlr_output_event_request_state *event = data;
++    wlr_output_commit_state(event->output, event->state);
++}
++
++static void on_aux_output_frame(struct wl_listener *listener, void *data) {
++    (void)data;
++    struct compositor_display *d =
++        wl_container_of(listener, d, output_frame);
++    if (!d->scene_output) return;
++    bool committed = wlr_scene_output_commit(d->scene_output, NULL);
++    static int aux_frame_count = 0;
++    if (++aux_frame_count <= 5 || aux_frame_count % 600 == 0) {
++        LOGI_COMP("Aux frame %d window=%d committed=%d output=%dx%d",
++                  aux_frame_count, d->window_id, committed,
++                  d->output ? d->output->width : 0,
++                  d->output ? d->output->height : 0);
++    }
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    wlr_scene_output_send_frame_done(d->scene_output, &now);
++}
++
++static void configure_aux_toplevel(struct compositor_display *d) {
++    struct compositor_toplevel *ct = d->toplevel;
++    if (!ct || !ct->toplevel || !ct->toplevel->base) return;
++    float scale = d->output && d->output->scale > 0.0f
++                      ? d->output->scale : 1.0f;
++    int lw = d->output ? (int)(d->output->width / scale) : 0;
++    int lh = d->output ? (int)(d->output->height / scale) : 0;
++    ct->aux_pending = false;
++    ct->aux_configured = true;
++    wlr_scene_node_set_position(&ct->scene_tree->node, 0, 0);
++    if (lw > 0 && lh > 0) {
++        wlr_xdg_toplevel_set_maximized(ct->toplevel, true);
++        wlr_xdg_toplevel_set_size(ct->toplevel, lw, lh);
++    }
++    wlr_xdg_surface_schedule_configure(ct->toplevel->base);
++    LOGI_COMP("Aux toplevel configured window=%d at %dx%d on output %s",
++              d->window_id, lw, lh,
++              d->output && d->output->name ? d->output->name : "?");
++}
++
+ static void on_new_output(struct wl_listener *listener, void *data) {
+     struct compositor_server *server =
+         wl_container_of(listener, server, new_output);
+     struct wlr_output *wlr_output = data;
+ 
++    if (server->pending_aux_display != NULL) {
++        struct compositor_display *d = server->pending_aux_display;
++        server->pending_aux_display = NULL;
++        int scale_120 =
++            server->pending_scale_120 > 0 ? server->pending_scale_120 : 120;
++        float scale = (float)scale_120 / 120.0f;
++
++        struct wlr_output_state state;
++        wlr_output_state_init(&state);
++        wlr_output_state_set_enabled(&state, true);
++        wlr_output_state_set_scale(&state, scale);
++        wlr_output_commit_state(wlr_output, &state);
++        wlr_output_state_finish(&state);
++
++        wlr_output_init_render(wlr_output, server->allocator,
++                               server->renderer);
++        wlr_output_set_name(wlr_output, "ANDROID-AUX");
++        d->output = wlr_output;
++        d->output_layout = wlr_output_layout_create(server->wl_display);
++        struct wlr_output_layout_output *lo =
++            wlr_output_layout_add(d->output_layout, wlr_output, 0, 0);
++        d->scene_output_layout =
++            wlr_scene_attach_output_layout(d->scene, d->output_layout);
++        d->scene_output = wlr_scene_output_create(d->scene, wlr_output);
++        if (d->scene_output_layout && d->scene_output && lo) {
++            wlr_scene_output_layout_add_output(d->scene_output_layout, lo,
++                                               d->scene_output);
++        }
++
++        int refresh_mhz =
++            __atomic_load_n(&server->pending_refresh_mhz, __ATOMIC_ACQUIRE);
++        if (refresh_mhz <= 0) refresh_mhz = ANDROID_DEFAULT_REFRESH;
++        int ow = wlr_output->width;
++        int oh = wlr_output->height;
++        if (ow > 0 && oh > 0) {
++            struct wlr_output_state mode_state;
++            wlr_output_state_init(&mode_state);
++            wlr_output_state_set_enabled(&mode_state, true);
++            wlr_output_state_set_scale(&mode_state, scale);
++            wlr_output_state_set_custom_mode(&mode_state, ow, oh,
++                                             refresh_mhz);
++            wlr_output_commit_state(wlr_output, &mode_state);
++            wlr_output_state_finish(&mode_state);
++        }
++
++        d->output_frame.notify = on_aux_output_frame;
++        wl_signal_add(&wlr_output->events.frame, &d->output_frame);
++        d->output_request_state.notify = on_aux_output_request_state;
++        wl_signal_add(&wlr_output->events.request_state,
++                      &d->output_request_state);
++        /* Register in the global layout as well so wlr_xdg_output_v1 can
++         * resolve this output (otherwise it asserts layout_output != NULL
++         * when a client requests xdg_output for the auxiliary output). */
++        wlr_output_layout_add(server->output_layout, wlr_output, 0, 0);
++        wlr_output_create_global(wlr_output, server->wl_display);
++
++        configure_aux_toplevel(d);
++        /* Auxiliary outputs are paced by their own wl_event_loop timer instead of
++         * the primary Activity's Choreographer callback: the primary window may be
++         * hidden/detached while a secondary window (or background audio session)
++         * stays alive, and Choreographer stops when that process has no visible UI. */
++        struct android_output *ao = wl_container_of(wlr_output, ao, wlr_output);
++        android_output_set_refresh_rate(ao, refresh_mhz);
++        if (ao->frame_timer && ao->native_window) {
++            wl_event_source_timer_update(ao->frame_timer, ao->frame_delay_ms);
++        }
++        LOGI_COMP("Aux output ready window=%d output=%s %dx%d refresh=%d mHz",
++                  d->window_id, wlr_output->name, wlr_output->width,
++                  wlr_output->height, refresh_mhz);
++        return;
++    }
++
+     /* Enable the output BEFORE initializing the renderer.
+      * wlr_output_init_render() sets up the swapchain, but the initial
+      * enable commit triggers output_ensure_buffer() which tries to
+@@ -138,6 +305,10 @@ static void on_new_output(struct wl_listener *listener, void *data) {
+     struct wlr_output_state state;
+     wlr_output_state_init(&state);
+     wlr_output_state_set_enabled(&state, true);
++    {
++        int scale_120 = server->pending_scale_120 > 0 ? server->pending_scale_120 : 120;
++        wlr_output_state_set_scale(&state, (float)scale_120 / 120.0f);
++    }
+     bool commit_ok = wlr_output_commit_state(wlr_output, &state);
+     wlr_output_state_finish(&state);
+     LOGI_COMP("Enable commit (before init_render): ok=%d, enabled=%d, width=%d, height=%d",
+@@ -207,7 +378,7 @@ static void on_output_request_state(struct wl_listener *listener, void *data) {
+ /* Multi-window focus management                                       */
+ /* ------------------------------------------------------------------ */
+ 
+-static void focus_toplevel(struct compositor_toplevel *ct) {
++void compositor_server_focus_toplevel(struct compositor_toplevel *ct) {
+     struct compositor_server *server = ct->server;
+ 
+     /* Deactivate all others — but when focusing a rendering-only surface,
+@@ -277,7 +448,7 @@ static void on_toplevel_map(struct wl_listener *listener, void *data) {
+         wlr_log(WLR_INFO, "Toplevel \"%s\" marked rendering_only", app_id);
+     }
+ 
+-    focus_toplevel(ct);
++    compositor_server_focus_toplevel(ct);
+ }
+ 
+ static void on_toplevel_unmap(struct wl_listener *listener, void *data) {
+@@ -298,7 +469,7 @@ static void on_toplevel_unmap(struct wl_listener *listener, void *data) {
+         if (ct->link.next != &ct->server->toplevels) {
+             next = wl_container_of(ct->link.next, next, link);
+         }
+-        if (next) focus_toplevel(next);
++        if (next) compositor_server_focus_toplevel(next);
+     }
+ }
+ 
+@@ -310,38 +481,189 @@ static void on_toplevel_destroy(struct wl_listener *listener, void *data) {
+     if (surface) {
+         text_input_handle_keyboard_leave(ct->server, surface);
+     }
++    if (ct->server->primary_toplevel == ct) {
++        ct->server->primary_toplevel = NULL;
++    }
++    if (ct->aux_display || ct->aux_pending) {
++        if (ct->aux_display) ct->aux_display->toplevel = NULL;
++        push_window_event(ct->server, 2 /* CLOSE */, ct->id);
++    }
+     wl_list_remove(&ct->link);
+     wl_list_remove(&ct->map.link);
+     wl_list_remove(&ct->unmap.link);
+     wl_list_remove(&ct->commit.link);
+     wl_list_remove(&ct->destroy.link);
+     wl_list_remove(&ct->request_fullscreen.link);
++    wl_list_remove(&ct->request_maximize.link);
++    wl_list_remove(&ct->request_move.link);
++    wl_list_remove(&ct->request_resize.link);
++    if (ct->server->gesture_toplevel == ct) {
++        ct->server->gesture_toplevel = NULL;
++        ct->server->gesture_kind = 0;
++    }
+     free(ct);
+ }
+ 
++void compositor_server_output_logical_size(struct compositor_server *server,
++                                           int *width, int *height) {
++    int w = 0;
++    int h = 0;
++    if (server && server->output) {
++        float scale = server->output->scale > 0.0f ? server->output->scale : 1.0f;
++        w = (int)(server->output->width / scale);
++        h = (int)(server->output->height / scale);
++    }
++    if (width) *width = w;
++    if (height) *height = h;
++}
++
++static int clamp_int(int value, int min_value, int max_value) {
++    if (max_value < min_value) max_value = min_value;
++    if (value < min_value) return min_value;
++    if (value > max_value) return max_value;
++    return value;
++}
++
++static void place_floating_toplevel(struct compositor_toplevel *ct) {
++    struct compositor_server *server = ct->server;
++    int out_w = 0, out_h = 0;
++    compositor_server_output_logical_size(server, &out_w, &out_h);
++    if (out_w <= 0 || out_h <= 0) {
++        out_w = 1280;
++        out_h = 800;
++    }
++    int w = (int)(out_w * 0.78f);
++    int h = (int)(out_h * 0.78f);
++    if (w < 360) w = 360;
++    if (h < 300) h = 300;
++    if (w > out_w - 24 && out_w > 360) w = out_w - 24;
++    if (h > out_h - 24 && out_h > 300) h = out_h - 24;
++    int cascade = (server->floating_cascade_index++ % 6) * 34;
++    int base_x = (out_w - w) / 2 + cascade - 68;
++    int base_y = (out_h - h) / 2 + cascade - 68;
++    ct->floating = true;
++    ct->maximized = false;
++    ct->float_w = w;
++    ct->float_h = h;
++    ct->float_x = clamp_int(base_x, 12, out_w - w - 12);
++    ct->float_y = clamp_int(base_y, 12, out_h - h - 12);
++    wlr_scene_node_set_position(&ct->scene_tree->node, ct->float_x, ct->float_y);
++    wlr_xdg_toplevel_set_size(ct->toplevel, ct->float_w, ct->float_h);
++    LOGI_COMP("Floating toplevel placed: %dx%d at (%d,%d) on %dx%d",
++              ct->float_w, ct->float_h, ct->float_x, ct->float_y, out_w, out_h);
++}
++
++static void apply_floating_geometry(struct compositor_toplevel *ct) {
++    int out_w = 0, out_h = 0;
++    compositor_server_output_logical_size(ct->server, &out_w, &out_h);
++    if (out_w <= 0 || out_h <= 0) return;
++    if (ct->maximized) {
++        wlr_scene_node_set_position(&ct->scene_tree->node, 0, 0);
++        wlr_xdg_toplevel_set_size(ct->toplevel, out_w, out_h);
++        return;
++    }
++    int max_w = out_w > 0 ? out_w : ct->float_w;
++    int max_h = out_h > 0 ? out_h : ct->float_h;
++    int w = ct->float_w > 0 ? ct->float_w : (int)(out_w * 0.78f);
++    int h = ct->float_h > 0 ? ct->float_h : (int)(out_h * 0.78f);
++    if (w > max_w) w = max_w;
++    if (h > max_h) h = max_h;
++    if (w < 320 && max_w >= 320) w = 320;
++    if (h < 240 && max_h >= 240) h = 240;
++    int x = clamp_int(ct->float_x, 12, out_w - w - 12);
++    int y = clamp_int(ct->float_y, 12, out_h - h - 12);
++    bool size_changed = (w != ct->toplevel->current.width ||
++                         h != ct->toplevel->current.height);
++    ct->float_w = w;
++    ct->float_h = h;
++    ct->float_x = x;
++    ct->float_y = y;
++    wlr_scene_node_set_position(&ct->scene_tree->node, x, y);
++    if (size_changed) {
++        wlr_xdg_toplevel_set_size(ct->toplevel, w, h);
++    }
++}
++
+ static void on_request_fullscreen(struct wl_listener *listener, void *data) {
+     (void)data;
+     struct compositor_toplevel *ct =
+         wl_container_of(listener, ct, request_fullscreen);
+     if (!ct->toplevel->base->initialized) return;
+-    if (ct->server->output) {
+-        wlr_xdg_toplevel_set_size(ct->toplevel,
+-            ct->server->output->width, ct->server->output->height);
++    bool requested = ct->toplevel->requested.fullscreen;
++    int mode = __atomic_load_n(&ct->server->window_mode, __ATOMIC_ACQUIRE);
++    if (!requested) {
++        wlr_xdg_toplevel_set_fullscreen(ct->toplevel, false);
++        if (mode == PNIX_WINDOW_MODE_FLOATING && ct->floating) {
++            apply_floating_geometry(ct);
++        }
++        wlr_xdg_surface_schedule_configure(ct->toplevel->base);
++        return;
++    }
++    int w = 0, h = 0;
++    compositor_server_output_logical_size(ct->server, &w, &h);
++    if (w > 0 && h > 0) {
++        wlr_xdg_toplevel_set_size(ct->toplevel, w, h);
+     }
+     wlr_scene_node_set_position(&ct->scene_tree->node, 0, 0);
+     wlr_xdg_toplevel_set_fullscreen(ct->toplevel, true);
+     wlr_xdg_surface_schedule_configure(ct->toplevel->base);
+ }
+ 
++static void on_request_maximize(struct wl_listener *listener, void *data) {
++    (void)data;
++    struct compositor_toplevel *ct =
++        wl_container_of(listener, ct, request_maximize);
++    if (!ct->toplevel->base->initialized) return;
++    bool wanted = ct->toplevel->requested.maximized;
++    int mode = __atomic_load_n(&ct->server->window_mode, __ATOMIC_ACQUIRE);
++    wlr_xdg_toplevel_set_maximized(ct->toplevel, wanted);
++    if (mode == PNIX_WINDOW_MODE_FLOATING && ct->floating) {
++        ct->maximized = wanted;
++        apply_floating_geometry(ct);
++    }
++    wlr_xdg_surface_schedule_configure(ct->toplevel->base);
++}
++
++static void on_request_move(struct wl_listener *listener, void *data) {
++    (void)data;
++    struct compositor_toplevel *ct = wl_container_of(listener, ct, request_move);
++    int mode = __atomic_load_n(&ct->server->window_mode, __ATOMIC_ACQUIRE);
++    LOGI_COMP("xdg_toplevel request_move: mode=%d floating=%d", mode, ct->floating);
++}
++
++static void on_request_resize(struct wl_listener *listener, void *data) {
++    (void)data;
++    struct compositor_toplevel *ct = wl_container_of(listener, ct, request_resize);
++    LOGI_COMP("xdg_toplevel request_resize: floating=%d", ct->floating);
++}
++
+ static void on_toplevel_commit(struct wl_listener *listener, void *data) {
+     (void)data;
+     struct compositor_toplevel *ct = wl_container_of(listener, ct, commit);
+     struct wlr_xdg_surface *xdg_surface = ct->toplevel->base;
+ 
++    if (ct->aux_pending || ct->aux_display != NULL) {
++        /* Configured when its dedicated Android window attaches. */
++        if (ct->aux_configured) return;
++        return;
++    }
+     if (xdg_surface->initial_commit) {
+-        int w = ct->server->output ? ct->server->output->width : 0;
+-        int h = ct->server->output ? ct->server->output->height : 0;
+-        LOGI_COMP("Toplevel initial_commit: output %dx%d", w, h);
++        int mode = __atomic_load_n(&ct->server->window_mode, __ATOMIC_ACQUIRE);
++        if (mode == PNIX_WINDOW_MODE_FLOATING) {
++            place_floating_toplevel(ct);
++            return;
++        }
++        float output_scale =
++            ct->server->output && ct->server->output->scale > 0.0f
++                ? ct->server->output->scale
++                : 1.0f;
++        int w = ct->server->output
++                    ? (int)(ct->server->output->width / output_scale)
++                    : 0;
++        int h = ct->server->output
++                    ? (int)(ct->server->output->height / output_scale)
++                    : 0;
++        LOGI_COMP("Toplevel initial_commit: logical output %dx%d (scale %.2f)", w, h, output_scale);
+         if (w > 0 && h > 0) {
+             wlr_xdg_toplevel_set_size(ct->toplevel, w, h);
+             wlr_xdg_toplevel_set_maximized(ct->toplevel, true);
+@@ -425,8 +747,28 @@ static void on_new_xdg_toplevel(struct wl_listener *listener, void *data) {
+     }
+     ct->server = server;
+     ct->toplevel = toplevel;
++    ct->id = ++server->next_toplevel_id;
++    ct->window_id = ct->id;
++    ct->floating = false;
++    int mode = __atomic_load_n(&server->window_mode, __ATOMIC_ACQUIRE);
++    bool aux = (mode == PNIX_WINDOW_MODE_MULTI &&
++                server->primary_toplevel != NULL);
++    if (aux) {
++        ct->scene = wlr_scene_create();
++        ct->aux_pending = true;
++    } else {
++        ct->scene = server->scene;
++        if (mode == PNIX_WINDOW_MODE_MULTI) {
++            server->primary_toplevel = ct;
++        }
++    }
++    if (!ct->scene) {
++        wlr_log(WLR_ERROR, "Failed to allocate toplevel scene");
++        free(ct);
++        return;
++    }
+     ct->scene_tree = wlr_scene_xdg_surface_create(
+-        &server->scene->tree, toplevel->base);
++        &ct->scene->tree, toplevel->base);
+     ct->scene_tree->node.data = ct;
+     toplevel->base->data = ct->scene_tree;
+ 
+@@ -442,8 +784,20 @@ static void on_new_xdg_toplevel(struct wl_listener *listener, void *data) {
+     ct->request_fullscreen.notify = on_request_fullscreen;
+     wl_signal_add(&toplevel->events.request_fullscreen,
+                   &ct->request_fullscreen);
++    ct->request_maximize.notify = on_request_maximize;
++    wl_signal_add(&toplevel->events.request_maximize,
++                  &ct->request_maximize);
++    ct->request_move.notify = on_request_move;
++    wl_signal_add(&toplevel->events.request_move, &ct->request_move);
++    ct->request_resize.notify = on_request_resize;
++    wl_signal_add(&toplevel->events.request_resize, &ct->request_resize);
+ 
+     wl_list_insert(&server->toplevels, &ct->link);
++    if (aux) {
++        push_window_event(server, 1 /* OPEN */, ct->id);
++        LOGI_COMP("Aux toplevel created window=%d title=%s", ct->id,
++                  toplevel->title ? toplevel->title : "(untitled)");
++    }
+ 
+     wlr_log(WLR_INFO, "New XDG toplevel: %s (total: %d)",
+              toplevel->title ? toplevel->title : "(untitled)",
+@@ -479,27 +833,315 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
+ 
+     int old_width = server->output->width;
+     int old_height = server->output->height;
++    float old_scale = server->output->scale > 0.0f ? server->output->scale : 1.0f;
++    int old_logical_width = (int)(old_width / old_scale);
++    int old_logical_height = (int)(old_height / old_scale);
++    int scale_120 = server->pending_scale_120 > 0 ? server->pending_scale_120 : 120;
++    float scale = (float)scale_120 / 120.0f;
++    int logical_width = (int)(width / scale);
++    int logical_height = (int)(height / scale);
++
++    /* Update the wlr_output mode and fractional scale — sends wl_output and
++     * wp_fractional_scale_v1/mode updates to clients. */
++    int refresh_mhz = __atomic_load_n(&server->pending_refresh_mhz,
++                                      __ATOMIC_ACQUIRE);
++    if (refresh_mhz <= 0) {
++        refresh_mhz = ANDROID_DEFAULT_REFRESH;
++    }
++    struct android_output *android_out =
++        wl_container_of(server->output, android_out, wlr_output);
++    android_output_set_refresh_rate(android_out, refresh_mhz);
+ 
+-    /* Update the wlr_output mode — sends wl_output.mode to clients. */
+     struct wlr_output_state state;
+     wlr_output_state_init(&state);
+-    wlr_output_state_set_custom_mode(&state, width, height,
+-                                     ANDROID_DEFAULT_REFRESH);
++    wlr_output_state_set_custom_mode(&state, width, height, refresh_mhz);
++    wlr_output_state_set_scale(&state, scale);
+     wlr_output_commit_state(server->output, &state);
+     wlr_output_state_finish(&state);
++    struct android_output *primary_ao =
++        wl_container_of(server->output, primary_ao, wlr_output);
++    android_output_set_refresh_rate(primary_ao, refresh_mhz);
++    struct compositor_display *aux;
++    wl_list_for_each(aux, &server->aux_displays, link) {
++        if (!aux->output) continue;
++        struct android_output *aux_ao =
++            wl_container_of(aux->output, aux_ao, wlr_output);
++        android_output_set_refresh_rate(aux_ao, refresh_mhz);
++        if (aux_ao->frame_timer && aux_ao->native_window) {
++            wl_event_source_timer_update(aux_ao->frame_timer,
++                                         aux_ao->frame_delay_ms);
++        }
++    }
+ 
+-    /* Resize tracked toplevels that were sized to the full output. */
++    /* Resize tracked toplevels that were sized to the full output. Floating
++     * windows keep their own geometry; maximized/fullscreen windows fill the
++     * new logical output while regular floating windows stay clamped inside. */
++    int window_mode = __atomic_load_n(&server->window_mode, __ATOMIC_ACQUIRE);
+     struct compositor_toplevel *ct;
+     wl_list_for_each(ct, &server->toplevels, link) {
+-        if (ct->toplevel->current.fullscreen ||
+-            ((int)ct->toplevel->current.width == old_width &&
+-             (int)ct->toplevel->current.height == old_height)) {
+-            wlr_xdg_toplevel_set_size(ct->toplevel, width, height);
++        if (ct->aux_pending || ct->aux_display != NULL) {
++            continue;
++        }
++        if (window_mode == PNIX_WINDOW_MODE_FLOATING && ct->floating) {
++            if (ct->toplevel->current.fullscreen) {
++                wlr_xdg_toplevel_set_size(ct->toplevel, logical_width, logical_height);
++                wlr_scene_node_set_position(&ct->scene_tree->node, 0, 0);
++            } else {
++                apply_floating_geometry(ct);
++            }
++        } else if (ct->toplevel->current.fullscreen ||
++            ((int)ct->toplevel->current.width == old_logical_width &&
++             (int)ct->toplevel->current.height == old_logical_height)) {
++            wlr_xdg_toplevel_set_size(ct->toplevel, logical_width, logical_height);
+             wlr_scene_node_set_position(&ct->scene_tree->node, 0, 0);
+         }
+     }
+ 
+-    wlr_log(WLR_INFO, "Output resized to %dx%d", width, height);
++    wlr_log(WLR_INFO, "Output resized to %dx%d @ %d mHz",
++            width, height, refresh_mhz);
++    return 0;
++}
++
++/* ------------------------------------------------------------------ */
++/* VSync event (Android Choreographer → compositor thread)            */
++/* ------------------------------------------------------------------ */
++
++struct compositor_window_cmd {
++    int type;            /* 1 = attach, 2 = close, 3 = resize, 4 = detach */
++    int window_id;
++    ANativeWindow *window;
++    int width;
++    int height;
++};
++
++static void resize_aux_window_now(struct compositor_server *server,
++                                  int window_id, int width, int height);
++
++static struct compositor_toplevel *find_aux_toplevel(
++        struct compositor_server *server, int window_id) {
++    struct compositor_toplevel *ct;
++    wl_list_for_each(ct, &server->toplevels, link) {
++        if (ct->id == window_id && (ct->aux_pending || ct->aux_display)) {
++            return ct;
++        }
++    }
++    return NULL;
++}
++
++static void attach_aux_window_now(struct compositor_server *server,
++                                  int window_id, ANativeWindow *window) {
++    struct compositor_toplevel *ct = find_aux_toplevel(server, window_id);
++    if (!ct || !ct->scene) {
++        wlr_log(WLR_ERROR, "No auxiliary toplevel for window %d", window_id);
++        return;
++    }
++    if (ct->aux_display) {
++        /* Re-attach an existing auxiliary output after its Android Activity went
++         * to background and its Surface was destroyed. Keep the Wayland surface
++         * and guest process alive; only the presentation target changes. */
++        struct compositor_display *existing = ct->aux_display;
++        if (!existing->output) {
++            wlr_log(WLR_ERROR, "Aux window %d has no output", window_id);
++            return;
++        }
++        struct android_output *ao =
++            wl_container_of(existing->output, ao, wlr_output);
++        android_output_attach_window(ao, window);
++        int w = ANativeWindow_getWidth(window);
++        int h = ANativeWindow_getHeight(window);
++        if (w > 0 && h > 0) resize_aux_window_now(server, window_id, w, h);
++        LOGI_COMP("Aux window %d re-attached Surface", window_id);
++        return;
++    }
++    if (!ct->aux_pending) {
++        wlr_log(WLR_ERROR, "Aux toplevel %d is not pending an output",
++                window_id);
++        return;
++    }
++    struct compositor_display *d = calloc(1, sizeof(*d));
++    if (!d) return;
++    d->server = server;
++    d->window_id = window_id;
++    d->scene = ct->scene;
++    d->toplevel = ct;
++    ct->aux_display = d;
++    wl_list_insert(&server->aux_displays, &d->link);
++
++    struct android_backend *ab =
++        wl_container_of(server->backend, ab, backend);
++    server->pending_aux_display = d;
++    struct wlr_output *output = android_output_create(ab, window);
++    server->pending_aux_display = NULL;
++    if (!output || !d->output) {
++        wlr_log(WLR_ERROR, "Failed to create auxiliary Android output");
++        ct->aux_display = NULL;
++        wl_list_remove(&d->link);
++        free(d);
++    }
++}
++
++static void resize_aux_window_now(struct compositor_server *server,
++                                  int window_id, int width, int height) {
++    if (width <= 0 || height <= 0) return;
++    struct compositor_display *d = NULL;
++    struct compositor_display *it;
++    wl_list_for_each(it, &server->aux_displays, link) {
++        if (it->window_id == window_id) {
++            d = it;
++            break;
++        }
++    }
++    if (!d || !d->output) return;
++    float scale = d->output->scale > 0.0f ? d->output->scale : 1.0f;
++    int scale_120 = (int)(scale * 120.0f + 0.5f);
++    int refresh_mhz =
++        __atomic_load_n(&server->pending_refresh_mhz, __ATOMIC_ACQUIRE);
++    if (refresh_mhz <= 0) refresh_mhz = ANDROID_DEFAULT_REFRESH;
++    struct android_output *ao = wl_container_of(d->output, ao, wlr_output);
++    android_output_set_refresh_rate(ao, refresh_mhz);
++    if (ao->frame_timer && ao->native_window && !ao->vsync_driven) {
++        wl_event_source_timer_update(ao->frame_timer, ao->frame_delay_ms);
++    }
++    struct wlr_output_state state;
++    wlr_output_state_init(&state);
++    wlr_output_state_set_enabled(&state, true);
++    wlr_output_state_set_scale(&state, (float)scale_120 / 120.0f);
++    wlr_output_state_set_custom_mode(&state, width, height, refresh_mhz);
++    wlr_output_commit_state(d->output, &state);
++    wlr_output_state_finish(&state);
++    configure_aux_toplevel(d);
++    LOGI_COMP("Aux window resized window=%d to %dx%d", window_id, width, height);
++}
++
++static int on_window_cmd_event(int fd, uint32_t mask, void *data) {
++    (void)mask;
++    struct compositor_server *server = data;
++    struct compositor_window_cmd cmd;
++    ssize_t n;
++    while ((n = read(fd, &cmd, sizeof(cmd))) == (ssize_t)sizeof(cmd)) {
++        if (cmd.type == 1 && cmd.window) {
++            attach_aux_window_now(server, cmd.window_id, cmd.window);
++            ANativeWindow_release(cmd.window);
++        } else if (cmd.type == 2) {
++            struct compositor_toplevel *ct =
++                find_aux_toplevel(server, cmd.window_id);
++            if (ct && ct->toplevel) {
++                wlr_xdg_toplevel_send_close(ct->toplevel);
++            }
++        } else if (cmd.type == 3) {
++            resize_aux_window_now(server, cmd.window_id, cmd.width,
++                                  cmd.height);
++        } else if (cmd.type == 4) {
++            struct compositor_display *d = NULL;
++            struct compositor_display *it;
++            wl_list_for_each(it, &server->aux_displays, link) {
++                if (it->window_id == cmd.window_id) {
++                    d = it;
++                    break;
++                }
++            }
++            if (d && d->output) {
++                struct android_output *ao =
++                    wl_container_of(d->output, ao, wlr_output);
++                android_output_detach_window(ao);
++            }
++        }
++    }
++    return 0;
++}
++
++void compositor_server_attach_secondary_window(struct compositor_server *server,
++                                               int window_id,
++                                               ANativeWindow *window) {
++    if (!server || !window || window_id <= 0 ||
++        server->window_cmd_pipe[1] < 0) {
++        return;
++    }
++    ANativeWindow_acquire(window);
++    struct compositor_window_cmd cmd = {
++        .type = 1,
++        .window_id = window_id,
++        .window = window,
++        .width = 0,
++        .height = 0,
++    };
++    ssize_t written = write(server->window_cmd_pipe[1], &cmd, sizeof(cmd));
++    if (written != (ssize_t)sizeof(cmd)) {
++        ANativeWindow_release(window);
++        wlr_log(WLR_ERROR, "Failed to queue secondary window attach");
++    }
++}
++
++void compositor_server_close_secondary_window(struct compositor_server *server,
++                                              int window_id) {
++    if (!server || window_id <= 0 || server->window_cmd_pipe[1] < 0) return;
++    struct compositor_window_cmd cmd = {
++        .type = 2,
++        .window_id = window_id,
++        .window = NULL,
++        .width = 0,
++        .height = 0,
++    };
++    ssize_t ignored = write(server->window_cmd_pipe[1], &cmd, sizeof(cmd));
++    (void)ignored;
++}
++
++void compositor_server_resize_secondary_window(struct compositor_server *server,
++                                               int window_id,
++                                               int width, int height) {
++    if (!server || window_id <= 0 || width <= 0 || height <= 0 ||
++        server->window_cmd_pipe[1] < 0) {
++        return;
++    }
++    struct compositor_window_cmd cmd = {
++        .type = 3,
++        .window_id = window_id,
++        .window = NULL,
++        .width = width,
++        .height = height,
++    };
++    ssize_t ignored = write(server->window_cmd_pipe[1], &cmd, sizeof(cmd));
++    (void)ignored;
++}
++
++void compositor_server_detach_secondary_window(struct compositor_server *server,
++                                               int window_id) {
++    if (!server || window_id <= 0 || server->window_cmd_pipe[1] < 0) return;
++    struct compositor_window_cmd cmd = {
++        .type = 4,
++        .window_id = window_id,
++        .window = NULL,
++        .width = 0,
++        .height = 0,
++    };
++    ssize_t ignored = write(server->window_cmd_pipe[1], &cmd, sizeof(cmd));
++    (void)ignored;
++}
++
++static int on_vsync_event(int fd, uint32_t mask, void *data) {
++    (void)mask;
++    struct compositor_server *server = data;
++
++    int64_t latest_ns = 0;
++    int64_t buf[8];
++    ssize_t n;
++    while ((n = read(fd, buf, sizeof(buf))) > 0) {
++        size_t count = (size_t)n / sizeof(int64_t);
++        if (count > 0) {
++            latest_ns = buf[count - 1];
++        }
++    }
++    if (latest_ns <= 0) {
++        return 0;
++    }
++    if (!server->paused && server->output) {
++        struct android_output *output =
++            wl_container_of(server->output, output, wlr_output);
++        android_output_on_vsync(output, latest_ns);
++    }
++    /* Aux outputs intentionally keep their own internal wl_event_loop timer.
++     * Choreographer from the primary Activity stops in background while aux
++     * windows must continue rendering independently. */
+     return 0;
+ }
+ /* ------------------------------------------------------------------ */
+@@ -629,6 +1271,16 @@ struct compositor_server *compositor_server_create(ANativeWindow *window,
+         wlr_log(WLR_ERROR, "Failed to allocate compositor_server");
+         return NULL;
+     }
++    server->pending_scale_120 = 120;
++    server->window_mode = PNIX_WINDOW_MODE_LEGACY;
++    server->floating_cascade_index = 0;
++    server->next_toplevel_id = 0;
++    server->next_display_id = 0;
++    server->primary_toplevel = NULL;
++    server->pending_aux_display = NULL;
++    server->window_event_head = 0;
++    server->window_event_tail = 0;
++    wl_list_init(&server->aux_displays);
+ 
+     /* Route all wlr_log messages to Android logcat instead of stderr. */
+     wlr_log_init(WLR_DEBUG, android_wlr_log_callback);
+@@ -756,6 +1408,32 @@ struct compositor_server *compositor_server_create(ANativeWindow *window,
+         server->resize_pipe[0] = -1;
+         server->resize_pipe[1] = -1;
+     }
++    /* ---- VSync pipe (Android Choreographer → compositor thread) ---- */
++    server->vsync_pipe[0] = -1;
++    server->vsync_pipe[1] = -1;
++    if (pipe2(server->vsync_pipe, O_CLOEXEC | O_NONBLOCK) == 0) {
++        struct wl_event_loop *vs_loop =
++            wl_display_get_event_loop(server->wl_display);
++        server->vsync_event_source = wl_event_loop_add_fd(
++            vs_loop, server->vsync_pipe[0], WL_EVENT_READABLE,
++            on_vsync_event, server);
++    } else {
++        wlr_log(WLR_ERROR, "Failed to create vsync pipe");
++    }
++
++    /* ---- Secondary-window attach/close command pipe ---- */
++    server->window_cmd_pipe[0] = -1;
++    server->window_cmd_pipe[1] = -1;
++    if (pipe2(server->window_cmd_pipe, O_CLOEXEC | O_NONBLOCK) == 0) {
++        struct wl_event_loop *wc_loop =
++            wl_display_get_event_loop(server->wl_display);
++        server->window_cmd_event_source = wl_event_loop_add_fd(
++            wc_loop, server->window_cmd_pipe[0], WL_EVENT_READABLE,
++            on_window_cmd_event, server);
++    } else {
++        wlr_log(WLR_ERROR, "Failed to create secondary window pipe");
++    }
++
+     /* ---- Pause/resume pipe (UI thread → compositor thread) ---- */
+     server->paused = false;
+     server->pending_resume_window = NULL;
+@@ -918,6 +1596,18 @@ void compositor_server_destroy(struct compositor_server *server) {
+     }
+     if (server->resize_pipe[0] >= 0) close(server->resize_pipe[0]);
+     if (server->resize_pipe[1] >= 0) close(server->resize_pipe[1]);
++    /* Clean up secondary window command pipe. */
++    if (server->window_cmd_event_source) {
++        wl_event_source_remove(server->window_cmd_event_source);
++    }
++    if (server->window_cmd_pipe[0] >= 0) close(server->window_cmd_pipe[0]);
++    if (server->window_cmd_pipe[1] >= 0) close(server->window_cmd_pipe[1]);
++    /* Clean up vsync pipe. */
++    if (server->vsync_event_source) {
++        wl_event_source_remove(server->vsync_event_source);
++    }
++    if (server->vsync_pipe[0] >= 0) close(server->vsync_pipe[0]);
++    if (server->vsync_pipe[1] >= 0) close(server->vsync_pipe[1]);
+     /* Clean up pause/resume pipe. */
+     if (server->pause_resume_event_source) {
+         wl_event_source_remove(server->pause_resume_event_source);
+@@ -956,10 +1646,42 @@ void compositor_server_destroy(struct compositor_server *server) {
+      * about to be freed anyway.
+      */
+ 
++    /* Detach aux output listeners before destroying the backend. The wlroots
++     * scene_output objects are addons on the wlr_outputs and are destroyed by
++     * backend_destroy -> wlr_output_destroy; remove our raw listeners first so
++     * no stale callback can fire during output teardown. */
++    struct compositor_display *aux, *aux_tmp;
++    wl_list_for_each_safe(aux, aux_tmp, &server->aux_displays, link) {
++        wl_list_remove(&aux->output_frame.link);
++        wl_list_remove(&aux->output_request_state.link);
++        wl_list_init(&aux->output_frame.link);
++        wl_list_init(&aux->output_request_state.link);
++    }
++
++    /* Destroy the backend (outputs + swapchains) while renderer/allocator are
++     * still alive. wlr_output_destroy calls the scene output addon destructor
++     * which releases GLES2 swapchain buffer addons on this thread. */
++    if (server->backend) {
++        wlr_backend_destroy(server->backend);
++        server->backend = NULL;
++    }
++    server->output = NULL;
++
++    /* Outputs are gone now; their scene_output addons were detached. Free the
++     * auxiliary display wrappers and scenes before tearing down the renderer. */
++    wl_list_for_each_safe(aux, aux_tmp, &server->aux_displays, link) {
++        if (aux->scene) {
++            wlr_scene_node_destroy(&aux->scene->tree.node);
++        }
++        if (aux->output_layout) {
++            wlr_output_layout_destroy(aux->output_layout);
++        }
++        wl_list_remove(&aux->link);
++        free(aux);
++    }
+     wlr_scene_node_destroy(&server->scene->tree.node);
+     wlr_allocator_destroy(server->allocator);
+     wlr_renderer_destroy(server->renderer);
+-    wlr_backend_destroy(server->backend);
+     wl_display_destroy(server->wl_display);
+     free(server);
+ }
+@@ -978,6 +1700,49 @@ void compositor_server_resize_output(struct compositor_server *server,
+     write(server->resize_pipe[1], &c, 1);
+ }
+ 
++void compositor_server_set_window_mode(struct compositor_server *server,
++                                       int mode) {
++    if (!server) return;
++    if (mode != PNIX_WINDOW_MODE_LEGACY &&
++        mode != PNIX_WINDOW_MODE_FLOATING &&
++        mode != PNIX_WINDOW_MODE_MULTI) {
++        return;
++    }
++    __atomic_store_n(&server->window_mode, mode, __ATOMIC_RELEASE);
++    LOGI_COMP("Window mode set to %d", mode);
++}
++
++void compositor_server_set_output_scale(struct compositor_server *server,
++                                        int scale_120) {
++    if (!server || scale_120 < 60 || scale_120 > 360) return;
++    server->pending_scale_120 = scale_120;
++    __atomic_thread_fence(__ATOMIC_RELEASE);
++    if (server->resize_pipe[1] >= 0) {
++        char c = 's';
++        write(server->resize_pipe[1], &c, 1);
++    }
++}
++
++void compositor_server_set_refresh_rate(struct compositor_server *server,
++                                        int refresh_mhz) {
++    if (!server || refresh_mhz < 1000 || refresh_mhz > 240000) return;
++    __atomic_store_n(&server->pending_refresh_mhz, refresh_mhz,
++                     __ATOMIC_RELEASE);
++    if (server->resize_pipe[1] >= 0) {
++        char c = 'f';
++        ssize_t ignored = write(server->resize_pipe[1], &c, 1);
++        (void)ignored;
++    }
++}
++
++void compositor_server_notify_vsync(struct compositor_server *server,
++                                    int64_t frame_time_nanos) {
++    if (!server || server->vsync_pipe[1] < 0) return;
++    int64_t ts = frame_time_nanos;
++    ssize_t ignored = write(server->vsync_pipe[1], &ts, sizeof(ts));
++    (void)ignored;
++}
++
+ void compositor_server_pause(struct compositor_server *server) {
+     if (!server || server->pause_resume_pipe[1] < 0) return;
+     char c = 'P';
+diff --git a/compositor/native/src/compositor_server.h b/compositor/native/src/compositor_server.h
+index 81d1e33..e4c2831 100644
+--- a/compositor/native/src/compositor_server.h
++++ b/compositor/native/src/compositor_server.h
+@@ -9,6 +9,7 @@
+ #define COMPOSITOR_SERVER_H
+ 
+ #include <stdbool.h>
++#include <stdint.h>
+ 
+ #include <android/native_window.h>
+ #include <wayland-server-core.h>
+@@ -18,10 +19,21 @@
+ #include <wlr/types/wlr_keyboard.h>
+ #include <wlr/types/wlr_xdg_shell.h>
+ 
++#define PNIX_WINDOW_MODE_LEGACY 0
++#define PNIX_WINDOW_MODE_FLOATING 1
++#define PNIX_WINDOW_MODE_MULTI 2
++
+ #if WLR_HAS_XWAYLAND
+ struct wlr_xwayland;
+ #endif
+ 
++struct compositor_display;
++
++struct compositor_window_event_record {
++    int type;       /* 1 = OPEN, 2 = CLOSE */
++    int window_id;
++};
++
+ struct compositor_server {
+     struct wl_display *wl_display;
+     struct wlr_backend *backend;
+@@ -44,11 +56,49 @@ struct compositor_server {
+     /* Multi-window toplevel tracking (MRU order — head = focused) */
+     struct wl_list toplevels;        /* compositor_toplevel.link */
+ 
++    /* Window management mode: single-app floating workspace vs multi-window. */
++    int window_mode;
++    int floating_cascade_index;
++    int next_toplevel_id;
++    int next_display_id;
++    struct compositor_toplevel *primary_toplevel;
++    struct wl_list aux_displays;     /* compositor_display.link */
++
++    /* Secondary Android-window commands (UI thread → compositor thread) */
++    int window_cmd_pipe[2];
++    struct wl_event_source *window_cmd_event_source;
++    struct compositor_display *pending_aux_display;
++
++    /* New-toplevel events polled by the Android host. */
++    struct compositor_window_event_record window_events[32];
++    unsigned int window_event_head;
++    unsigned int window_event_tail;
++
++    /* Native single-app window drag / resize gesture (touch). */
++    struct compositor_toplevel *gesture_toplevel;
++    int gesture_kind;                /* 0=none, 1=pending move, 2=moving, 3=resize */
++    int32_t gesture_touch_id;
++    double gesture_start_x;
++    double gesture_start_y;
++    double gesture_win_x;
++    double gesture_win_y;
++    int gesture_win_w;
++    int gesture_win_h;
++    struct wlr_surface *gesture_surface;
++    double gesture_surface_sx;
++    double gesture_surface_sy;
++
+     /* Resize signaling (UI thread → compositor thread via pipe) */
+     struct wl_event_source *resize_event_source;
+     int resize_pipe[2];              /* [0]=read, [1]=write */
+     int pending_width;
+     int pending_height;
++    int pending_scale_120;
++    int pending_refresh_mhz;
++
++    /* Android Choreographer VSync signal (UI thread → compositor thread) */
++    int vsync_pipe[2];               /* [0]=read, [1]=write */
++    struct wl_event_source *vsync_event_source;
+ 
+     /* Input (created/destroyed by input_handler) */
+     struct wlr_keyboard *keyboard;
+@@ -63,6 +113,9 @@ struct compositor_server {
+ 
+     /* Pause/resume signaling (UI thread → compositor thread via pipe) */
+     bool paused;
++    /* True after a real touch/click since the current keyboard focus entered.
++     * Prevents text-input-v3 enable commits during app startup from auto-opening IME. */
++    bool ime_user_interacted;
+     ANativeWindow *pending_resume_window;
+     int pause_resume_pipe[2];            /* [0]=read, [1]=write */
+     struct wl_event_source *pause_resume_event_source;
+@@ -95,6 +148,11 @@ struct compositor_toplevel {
+     struct compositor_server *server;
+     struct wlr_xdg_toplevel *toplevel;
+     struct wlr_scene_tree *scene_tree;
++    struct wlr_scene *scene;             /* owning scene (primary or aux) */
++    struct compositor_display *aux_display;
++    bool aux_pending;
++    bool aux_configured;
++    int window_id;
+ 
+     bool rendering_only;  /* true for EGL rendering surface (touch redirected to Ozone) */
+ 
+@@ -103,6 +161,37 @@ struct compositor_toplevel {
+     struct wl_listener commit;
+     struct wl_listener destroy;
+     struct wl_listener request_fullscreen;
++    struct wl_listener request_maximize;
++    struct wl_listener request_move;
++    struct wl_listener request_resize;
++
++    /* Floating workspace state (logical surface coordinates). */
++    bool floating;
++    bool maximized;
++    int float_x;
++    int float_y;
++    int float_w;
++    int float_h;
++    int id;
++};
++
++/**
++ * An Android-window output: a dedicated wlroots scene with a single toplevel.
++ * Used by multi-window mode so an application opening a second Wayland window
++ * gets a real, independent Android window.
++ */
++struct compositor_display {
++    struct wl_list link;                 /* compositor_server.aux_displays */
++    struct compositor_server *server;
++    int window_id;
++    struct wlr_scene *scene;
++    struct wlr_output_layout *output_layout;
++    struct wlr_scene_output_layout *scene_output_layout;
++    struct wlr_scene_output *scene_output;
++    struct wlr_output *output;
++    struct compositor_toplevel *toplevel;
++    struct wl_listener output_frame;
++    struct wl_listener output_request_state;
+ };
+ 
+ /**
+@@ -147,6 +236,55 @@ const char *compositor_server_get_socket(struct compositor_server *server);
+ void compositor_server_resize_output(struct compositor_server *server,
+                                      int width, int height);
+ 
++/** Set fractional Wayland output scale in 1/120ths (120 = 1.0x, 180 = 1.5x). */
++void compositor_server_set_output_scale(struct compositor_server *server,
++                                        int scale_120);
++
++/** Set output refresh rate in mHz (e.g. 120000 for 120 Hz). Thread-safe. */
++void compositor_server_set_refresh_rate(struct compositor_server *server,
++                                        int refresh_mhz);
++
++/** Select window management mode (PNIX_WINDOW_MODE_*). Thread-safe. */
++void compositor_server_set_window_mode(struct compositor_server *server,
++                                       int mode);
++
++/** Focus and activate a toplevel (compositor event-loop thread only). */
++void compositor_server_focus_toplevel(struct compositor_toplevel *ct);
++
++/** Return logical output size (window coordinates) for the primary display. */
++void compositor_server_output_logical_size(struct compositor_server *server,
++                                           int *width, int *height);
++
++/** Return the scene for input hit-testing, or NULL if the window is gone. */
++struct wlr_scene *compositor_server_scene_for_window(
++        struct compositor_server *server, int window_id);
++
++/** Queue attaching a secondary Android window to a pending toplevel. Thread-safe. */
++void compositor_server_attach_secondary_window(struct compositor_server *server,
++                                               int window_id,
++                                               ANativeWindow *window);
++
++/** Request closing the guest toplevel shown in the given secondary window. Thread-safe. */
++void compositor_server_close_secondary_window(struct compositor_server *server,
++                                              int window_id);
++
++/** Resize the Android output/toplevel for a secondary window. Thread-safe. */
++void compositor_server_resize_secondary_window(struct compositor_server *server,
++                                               int window_id,
++                                               int width, int height);
++
++/** Detach the Android Surface from a secondary output without closing the guest. */
++void compositor_server_detach_secondary_window(struct compositor_server *server,
++                                               int window_id);
++
++/** Pop the next new-toplevel event. Returns 1 when an event was available. */
++int compositor_server_poll_window_event(struct compositor_server *server,
++                                        int *type, int *window_id);
++
++/** Deliver an Android Choreographer VSync timestamp (ns). Thread-safe. */
++void compositor_server_notify_vsync(struct compositor_server *server,
++                                    int64_t frame_time_nanos);
++
+ /**
+  * Return the number of currently connected Wayland clients.
+  */
+diff --git a/compositor/native/src/input_handler.c b/compositor/native/src/input_handler.c
+index 465b3b0..9dcf144 100644
+--- a/compositor/native/src/input_handler.c
++++ b/compositor/native/src/input_handler.c
+@@ -22,6 +22,7 @@
+ #include <wlr/types/wlr_keyboard.h>
+ #include <wlr/types/wlr_seat.h>
+ #include <wlr/types/wlr_scene.h>
++#include <wlr/types/wlr_xdg_shell.h>
+ #include <wlr/util/log.h>
+ #include <xkbcommon/xkbcommon.h>
+ 
+@@ -56,6 +57,7 @@ enum input_event_type {
+ struct input_event {
+     enum input_event_type type;
+     uint32_t timestamp_msec;
++    int window_id;
+     union {
+         struct { uint32_t linux_keycode; int pressed; } key;
+         struct { int32_t id; double x, y; } touch;
+@@ -124,10 +126,14 @@ static void wake_compositor(struct compositor_server *server) {
+ /* ------------------------------------------------------------------ */
+ 
+ static struct wlr_surface *surface_at(struct compositor_server *server,
++                                       int window_id,
+                                        double lx, double ly,
+                                        double *sx, double *sy) {
++    struct wlr_scene *scene =
++        compositor_server_scene_for_window(server, window_id);
++    if (!scene) return NULL;
+     struct wlr_scene_node *node =
+-        wlr_scene_node_at(&server->scene->tree.node, lx, ly, sx, sy);
++        wlr_scene_node_at(&scene->tree.node, lx, ly, sx, sy);
+     if (!node || node->type != WLR_SCENE_NODE_BUFFER) {
+         return NULL;
+     }
+@@ -202,6 +208,10 @@ static void dispatch_key(struct compositor_server *server,
+         .state = wl_state,
+     };
+     wlr_keyboard_notify_key(server->keyboard, &key_event);
++    /* Notify the seat of updated modifier state (Ctrl/Alt/Shift) so client-side
++     * shortcuts and xkb translation see the modifiers during the key event. */
++    wlr_seat_keyboard_notify_modifiers(server->seat,
++                                       &server->keyboard->modifiers);
+ 
+     /* Forward the key event to the focused client. wlr_keyboard_notify_key
+      * only updates internal keyboard state — it does not send wl_keyboard.key
+@@ -215,6 +225,73 @@ static void dispatch_key(struct compositor_server *server,
+ /* Helper: if a rendering-only toplevel exists, return the first
+  * non-rendering-only (Ozone) toplevel's surface for touch redirect.
+  * Returns NULL if no redirect is needed or no target exists. */
++#define PNIX_TITLEBAR_GRAB_HEIGHT 46.0
++#define PNIX_RESIZE_CORNER_SIZE 34.0
++#define PNIX_DRAG_THRESHOLD 12.0
++
++static struct compositor_toplevel *toplevel_for_surface(
++        struct compositor_server *server, struct wlr_surface *surface) {
++    if (!surface) return NULL;
++    struct wlr_surface *root = wlr_surface_get_root_surface(surface);
++    struct compositor_toplevel *ct;
++    wl_list_for_each(ct, &server->toplevels, link) {
++        if (ct->toplevel && ct->toplevel->base &&
++            ct->toplevel->base->surface == root) {
++            return ct;
++        }
++    }
++    return NULL;
++}
++
++static bool begin_floating_gesture(struct compositor_server *server,
++                                   const struct input_event *ev,
++                                   struct wlr_surface *surface,
++                                   struct compositor_toplevel *ct,
++                                   double sx, double sy) {
++    if (!ct || !ct->floating || ct->rendering_only || ct->maximized ||
++        ct->toplevel->current.fullscreen) {
++        return false;
++    }
++    if (surface != ct->toplevel->base->surface) {
++        return false;
++    }
++    int win_w = ct->toplevel->current.width > 0
++                    ? ct->toplevel->current.width : ct->float_w;
++    int win_h = ct->toplevel->current.height > 0
++                    ? ct->toplevel->current.height : ct->float_h;
++    bool in_titlebar = sy >= 0.0 && sy <= PNIX_TITLEBAR_GRAB_HEIGHT;
++    bool in_resize_corner = sx >= win_w - PNIX_RESIZE_CORNER_SIZE &&
++                            sy >= win_h - PNIX_RESIZE_CORNER_SIZE &&
++                            sx <= win_w + 2.0 && sy <= win_h + 2.0;
++    if (!in_titlebar && !in_resize_corner) {
++        return false;
++    }
++    int nx = 0, ny = 0;
++    wlr_scene_node_coords(&ct->scene_tree->node, &nx, &ny);
++    server->gesture_toplevel = ct;
++    server->gesture_kind = in_resize_corner && !in_titlebar ? 3 : 1;
++    server->gesture_touch_id = ev->touch.id;
++    server->gesture_start_x = ev->touch.x;
++    server->gesture_start_y = ev->touch.y;
++    server->gesture_win_x = nx;
++    server->gesture_win_y = ny;
++    server->gesture_win_w = win_w;
++    server->gesture_win_h = win_h;
++    server->gesture_surface = surface;
++    server->gesture_surface_sx = sx;
++    server->gesture_surface_sy = sy;
++    compositor_server_focus_toplevel(ct);
++    wlr_log(WLR_INFO, "window gesture start kind=%d win=%dx%d at (%d,%d) touch=(%.1f,%.1f)",
++            server->gesture_kind, win_w, win_h, nx, ny, sx, sy);
++    return true;
++}
++
++static void clear_window_gesture(struct compositor_server *server) {
++    server->gesture_toplevel = NULL;
++    server->gesture_kind = 0;
++    server->gesture_surface = NULL;
++}
++
+ static struct wlr_surface *find_touch_redirect_surface(
+         struct compositor_server *server) {
+     bool has_rendering_only = false;
+@@ -235,35 +312,70 @@ static void dispatch_touch_down(struct compositor_server *server,
+                                 const struct input_event *ev) {
+     double sx, sy;
+     struct wlr_surface *surface =
+-        surface_at(server, ev->touch.x, ev->touch.y, &sx, &sy);
++        surface_at(server, ev->window_id, ev->touch.x, ev->touch.y, &sx, &sy);
+     if (!surface) {
+-        wlr_log(WLR_INFO, "dispatch_touch_down: no surface at (%.0f, %.0f)", ev->touch.x, ev->touch.y);
++        wlr_log(WLR_INFO, "dispatch_touch_down: no surface at (%.0f, %.0f) window=%d",
++                ev->touch.x, ev->touch.y, ev->window_id);
+         return;
+     }
+     wlr_log(WLR_INFO, "dispatch_touch_down: surface found at (%.0f, %.0f) -> sx=%.1f sy=%.1f", ev->touch.x, ev->touch.y, sx, sy);
+ 
+     /* Redirect touch from rendering-only surface to Ozone's surface.
+      * Both surfaces are fullscreen at (0,0) so sx/sy stay the same. */
+-    struct wlr_surface *redirect = find_touch_redirect_surface(server);
++    struct wlr_surface *redirect =
++        ev->window_id == 0 ? find_touch_redirect_surface(server) : NULL;
+     if (redirect) {
+         wlr_log(WLR_INFO, "dispatch_touch_down: redirected from rendering-only to Ozone surface");
+         surface = redirect;
+     }
+ 
++    /* Floating single-app desktop: touching a window titlebar or bottom-right
++     * corner starts a native move/resize gesture. Client content receives
++     * nothing until we know it's a tap (titlebar) or the gesture completes. */
++    if (!redirect && ev->window_id == 0 && server->gesture_kind == 0 &&
++        __atomic_load_n(&server->window_mode, __ATOMIC_ACQUIRE) ==
++            PNIX_WINDOW_MODE_FLOATING) {
++        struct compositor_toplevel *ct = toplevel_for_surface(server, surface);
++        if (begin_floating_gesture(server, ev, surface, ct, sx, sy)) {
++            return;
++        }
++    }
++
++    text_input_note_user_interaction(server);
+     wlr_seat_touch_notify_down(server->seat, surface, ev->timestamp_msec,
+                                ev->touch.id, sx, sy);
+     wlr_seat_touch_notify_frame(server->seat);
+ 
+-    /* Set keyboard focus on touch — but NOT when redirecting to Ozone.
+-     * Sending wl_keyboard.enter to Ozone's surface from the redirect
+-     * causes VS Code to abort (protocol conflict with its internal state). */
+-    if (!redirect) {
+-        struct wlr_keyboard *kb = server->keyboard;
+-        if (kb) {
+-            wlr_seat_keyboard_notify_enter(server->seat, surface,
+-                                           kb->keycodes, kb->num_keycodes,
+-                                           &kb->modifiers);
+-            text_input_handle_keyboard_enter(server, surface);
++    /* Set keyboard/IME focus on touch — but NOT when redirecting to Ozone,
++     * and never onto an xdg_popup (it belongs to the parent toplevel and
++     * text-input enter/leave on the popup makes Chromium dismiss menus).
++     * Focusing the toplevel also raises floating windows and updates the
++     * active state across independent multi-window outputs. */
++    if (!redirect && wlr_xdg_popup_try_from_wlr_surface(surface) == NULL) {
++        struct compositor_toplevel *hit_ct =
++            toplevel_for_surface(server, surface);
++        if (hit_ct) {
++            compositor_server_focus_toplevel(hit_ct);
++            if (!hit_ct->rendering_only &&
++                server->seat->keyboard_state.focused_surface != surface) {
++                struct wlr_keyboard *kb = server->keyboard;
++                if (kb) {
++                    wlr_seat_keyboard_notify_enter(server->seat, surface,
++                                                   kb->keycodes,
++                                                   kb->num_keycodes,
++                                                   &kb->modifiers);
++                    text_input_handle_keyboard_enter(server, surface);
++                }
++            }
++        } else if (!redirect) {
++            struct wlr_keyboard *kb = server->keyboard;
++            if (kb && server->seat->keyboard_state.focused_surface != surface) {
++                wlr_seat_keyboard_notify_enter(server->seat, surface,
++                                               kb->keycodes,
++                                               kb->num_keycodes,
++                                               &kb->modifiers);
++                text_input_handle_keyboard_enter(server, surface);
++            }
+         }
+     }
+ 
+@@ -271,11 +383,74 @@ static void dispatch_touch_down(struct compositor_server *server,
+ 
+ static void dispatch_touch_motion(struct compositor_server *server,
+                                   const struct input_event *ev) {
++    if (ev->window_id == 0 && server->gesture_kind != 0 &&
++        ev->touch.id == server->gesture_touch_id) {
++        struct compositor_toplevel *ct = server->gesture_toplevel;
++        if (!ct) {
++            clear_window_gesture(server);
++            return;
++        }
++        double dx = ev->touch.x - server->gesture_start_x;
++        double dy = ev->touch.y - server->gesture_start_y;
++        if (server->gesture_kind == 1) {
++            if (fabs(dx) < PNIX_DRAG_THRESHOLD &&
++                fabs(dy) < PNIX_DRAG_THRESHOLD) {
++                return;
++            }
++            server->gesture_kind = 2;
++            wlr_log(WLR_INFO, "window gesture -> moving");
++        }
++        if (server->gesture_kind == 2) {
++            int out_w = 0, out_h = 0;
++            compositor_server_output_logical_size(server, &out_w, &out_h);
++            int new_x = (int)lround(server->gesture_win_x + dx);
++            int new_y = (int)lround(server->gesture_win_y + dy);
++            int min_x = 0;
++            int max_x = out_w > server->gesture_win_w
++                            ? out_w - server->gesture_win_w : 0;
++            int min_y = 0;
++            int max_y = out_h > server->gesture_win_h
++                            ? out_h - server->gesture_win_h : 0;
++            if (new_x < min_x) new_x = min_x;
++            if (new_x > max_x) new_x = max_x;
++            if (new_y < min_y) new_y = min_y;
++            if (new_y > max_y) new_y = max_y;
++            ct->float_x = new_x;
++            ct->float_y = new_y;
++            wlr_scene_node_set_position(&ct->scene_tree->node, new_x, new_y);
++            return;
++        }
++        if (server->gesture_kind == 3) {
++            int out_w = 0, out_h = 0;
++            compositor_server_output_logical_size(server, &out_w, &out_h);
++            int new_w = (int)lround(server->gesture_win_w + dx);
++            int new_h = (int)lround(server->gesture_win_h + dy);
++            int min_w = 320, min_h = 240;
++            int max_w = out_w > 0 ? out_w - server->gesture_win_x : 4096;
++            int max_h = out_h > 0 ? out_h - server->gesture_win_y : 4096;
++            if (max_w < min_w) max_w = min_w;
++            if (max_h < min_h) max_h = min_h;
++            if (new_w < min_w) new_w = min_w;
++            if (new_w > max_w) new_w = max_w;
++            if (new_h < min_h) new_h = min_h;
++            if (new_h > max_h) new_h = max_h;
++            if (new_w != ct->float_w || new_h != ct->float_h ||
++                new_w != ct->toplevel->current.width ||
++                new_h != ct->toplevel->current.height) {
++                ct->float_w = new_w;
++                ct->float_h = new_h;
++                wlr_xdg_toplevel_set_size(ct->toplevel, new_w, new_h);
++            }
++            return;
++        }
++        return;
++    }
+     double sx, sy;
+     struct wlr_surface *surface =
+-        surface_at(server, ev->touch.x, ev->touch.y, &sx, &sy);
++        surface_at(server, ev->window_id, ev->touch.x, ev->touch.y, &sx, &sy);
+     if (!surface) {
+-        wlr_log(WLR_INFO, "dispatch_touch_motion: no surface at (%.0f, %.0f)", ev->touch.x, ev->touch.y);
++        wlr_log(WLR_INFO, "dispatch_touch_motion: no surface at (%.0f, %.0f) window=%d",
++                ev->touch.x, ev->touch.y, ev->window_id);
+         return;
+     }
+     wlr_log(WLR_INFO, "dispatch_touch_motion: surface found at (%.0f, %.0f) -> sx=%.1f sy=%.1f", ev->touch.x, ev->touch.y, sx, sy);
+@@ -290,6 +465,26 @@ static void dispatch_touch_motion(struct compositor_server *server,
+ 
+ static void dispatch_touch_up(struct compositor_server *server,
+                               const struct input_event *ev) {
++    if (ev->window_id == 0 && server->gesture_kind != 0 &&
++        ev->touch.id == server->gesture_touch_id) {
++        int kind = server->gesture_kind;
++        struct wlr_surface *surface = server->gesture_surface;
++        double sx = server->gesture_surface_sx;
++        double sy = server->gesture_surface_sy;
++        clear_window_gesture(server);
++        if (kind == 1 && surface) {
++            /* Finger lifted without dragging: replay a normal tap so tabs,
++             * window buttons and other titlebar controls still work. */
++            wlr_seat_touch_notify_down(server->seat, surface,
++                                       ev->timestamp_msec, ev->touch.id,
++                                       sx, sy);
++            wlr_seat_touch_notify_frame(server->seat);
++            wlr_seat_touch_notify_up(server->seat, ev->timestamp_msec,
++                                     ev->touch.id);
++            wlr_seat_touch_notify_frame(server->seat);
++        }
++        return;
++    }
+     wlr_seat_touch_notify_up(server->seat, ev->timestamp_msec,
+                              ev->touch.id);
+     wlr_seat_touch_notify_frame(server->seat);
+@@ -297,6 +492,11 @@ static void dispatch_touch_up(struct compositor_server *server,
+ 
+ static void dispatch_touch_cancel(struct compositor_server *server,
+                                   const struct input_event *ev) {
++    if (ev->window_id == 0 && server->gesture_kind != 0 &&
++        ev->touch.id == server->gesture_touch_id) {
++        clear_window_gesture(server);
++        return;
++    }
+     struct wlr_touch_point *point =
+         wlr_seat_touch_get_point(server->seat, ev->touch.id);
+     if (!point || !point->client) return;
+@@ -309,8 +509,8 @@ static void dispatch_pointer_motion(struct compositor_server *server,
+                                     const struct input_event *ev) {
+     double sx, sy;
+     struct wlr_surface *surface =
+-        surface_at(server, ev->pointer_motion.x, ev->pointer_motion.y,
+-                   &sx, &sy);
++        surface_at(server, ev->window_id, ev->pointer_motion.x,
++                   ev->pointer_motion.y, &sx, &sy);
+ 
+     if (surface != focused_surface) {
+         if (focused_surface) {
+@@ -337,6 +537,9 @@ static void dispatch_pointer_motion(struct compositor_server *server,
+ 
+ static void dispatch_pointer_button(struct compositor_server *server,
+                                     const struct input_event *ev) {
++    if (ev->pointer_button.pressed) {
++        text_input_note_user_interaction(server);
++    }
+     wlr_seat_pointer_notify_button(
+         server->seat, ev->timestamp_msec,
+         ev->pointer_button.button,
+@@ -513,6 +716,134 @@ void input_handler_destroy(struct compositor_server *server) {
+ 
+ /* ---- Thread-safe send functions ---- */
+ 
++void input_handler_send_touch_down_for_window(struct compositor_server *server,
++                                              int window_id, int32_t touch_id,
++                                              double x, double y,
++                                              uint32_t timestamp_msec) {
++    struct input_event *ev = ring_reserve();
++    if (!ev) {
++        LOGW("Input ring full — dropping touch down");
++        return;
++    }
++    ev->type = INPUT_TOUCH_DOWN;
++    ev->timestamp_msec = timestamp_msec;
++    ev->window_id = window_id;
++    ev->touch.id = touch_id;
++    ev->touch.x = x;
++    ev->touch.y = y;
++    ring_commit();
++    wake_compositor(server);
++}
++
++void input_handler_send_touch_motion_for_window(struct compositor_server *server,
++                                                int window_id, int32_t touch_id,
++                                                double x, double y,
++                                                uint32_t timestamp_msec) {
++    struct input_event *ev = ring_reserve();
++    if (!ev) {
++        LOGW("Input ring full — dropping touch motion");
++        return;
++    }
++    ev->type = INPUT_TOUCH_MOTION;
++    ev->timestamp_msec = timestamp_msec;
++    ev->window_id = window_id;
++    ev->touch.id = touch_id;
++    ev->touch.x = x;
++    ev->touch.y = y;
++    ring_commit();
++    wake_compositor(server);
++}
++
++void input_handler_send_touch_up_for_window(struct compositor_server *server,
++                                            int window_id, int32_t touch_id,
++                                            uint32_t timestamp_msec) {
++    struct input_event *ev = ring_reserve();
++    if (!ev) {
++        LOGW("Input ring full — dropping touch up");
++        return;
++    }
++    ev->type = INPUT_TOUCH_UP;
++    ev->timestamp_msec = timestamp_msec;
++    ev->window_id = window_id;
++    ev->touch.id = touch_id;
++    ev->touch.x = 0;
++    ev->touch.y = 0;
++    ring_commit();
++    wake_compositor(server);
++}
++
++void input_handler_send_touch_cancel_for_window(struct compositor_server *server,
++                                                int window_id, int32_t touch_id,
++                                                uint32_t timestamp_msec) {
++    struct input_event *ev = ring_reserve();
++    if (!ev) {
++        LOGW("Input ring full — dropping touch cancel");
++        return;
++    }
++    ev->type = INPUT_TOUCH_CANCEL;
++    ev->timestamp_msec = timestamp_msec;
++    ev->window_id = window_id;
++    ev->touch.id = touch_id;
++    ev->touch.x = 0;
++    ev->touch.y = 0;
++    ring_commit();
++    wake_compositor(server);
++}
++
++void input_handler_send_pointer_motion_for_window(struct compositor_server *server,
++                                                  int window_id, double x,
++                                                  double y,
++                                                  uint32_t timestamp_msec) {
++    struct input_event *ev = ring_reserve();
++    if (!ev) {
++        LOGW("Input ring full — dropping pointer motion");
++        return;
++    }
++    ev->type = INPUT_POINTER_MOTION;
++    ev->timestamp_msec = timestamp_msec;
++    ev->window_id = window_id;
++    ev->pointer_motion.x = x;
++    ev->pointer_motion.y = y;
++    ring_commit();
++    wake_compositor(server);
++}
++
++void input_handler_send_pointer_button_for_window(struct compositor_server *server,
++                                                  int window_id,
++                                                  uint32_t button, int pressed,
++                                                  uint32_t timestamp_msec) {
++    struct input_event *ev = ring_reserve();
++    if (!ev) {
++        LOGW("Input ring full — dropping pointer button");
++        return;
++    }
++    ev->type = INPUT_POINTER_BUTTON;
++    ev->timestamp_msec = timestamp_msec;
++    ev->window_id = window_id;
++    ev->pointer_button.button = button;
++    ev->pointer_button.pressed = pressed;
++    ring_commit();
++    wake_compositor(server);
++}
++
++void input_handler_send_pointer_scroll_for_window(struct compositor_server *server,
++                                                  int window_id, double dx,
++                                                  double dy,
++                                                  uint32_t timestamp_msec) {
++    struct input_event *ev = ring_reserve();
++    if (!ev) {
++        LOGW("Input ring full — dropping pointer scroll");
++        return;
++    }
++    ev->type = INPUT_POINTER_SCROLL;
++    ev->timestamp_msec = timestamp_msec;
++    ev->window_id = window_id;
++    ev->pointer_scroll.dx = dx;
++    ev->pointer_scroll.dy = dy;
++    ring_commit();
++    wake_compositor(server);
++}
++
+ void input_handler_send_key(struct compositor_server *server,
+                             int android_keycode, int pressed,
+                             uint32_t timestamp_msec) {
+@@ -530,6 +861,7 @@ void input_handler_send_key(struct compositor_server *server,
+     }
+     ev->type = INPUT_KEY;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->key.linux_keycode = linux_key;
+     ev->key.pressed = pressed;
+     ring_commit();
+@@ -546,6 +878,7 @@ void input_handler_send_touch_down(struct compositor_server *server,
+     }
+     ev->type = INPUT_TOUCH_DOWN;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->touch.id = touch_id;
+     ev->touch.x = x;
+     ev->touch.y = y;
+@@ -563,6 +896,7 @@ void input_handler_send_touch_motion(struct compositor_server *server,
+     }
+     ev->type = INPUT_TOUCH_MOTION;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->touch.id = touch_id;
+     ev->touch.x = x;
+     ev->touch.y = y;
+@@ -580,6 +914,7 @@ void input_handler_send_touch_up(struct compositor_server *server,
+     }
+     ev->type = INPUT_TOUCH_UP;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->touch.id = touch_id;
+     ev->touch.x = 0;
+     ev->touch.y = 0;
+@@ -597,6 +932,7 @@ void input_handler_send_touch_cancel(struct compositor_server *server,
+     }
+     ev->type = INPUT_TOUCH_CANCEL;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->touch.id = touch_id;
+     ev->touch.x = 0;
+     ev->touch.y = 0;
+@@ -614,6 +950,7 @@ void input_handler_send_pointer_motion(struct compositor_server *server,
+     }
+     ev->type = INPUT_POINTER_MOTION;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->pointer_motion.x = x;
+     ev->pointer_motion.y = y;
+     ring_commit();
+@@ -630,6 +967,7 @@ void input_handler_send_pointer_button(struct compositor_server *server,
+     }
+     ev->type = INPUT_POINTER_BUTTON;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->pointer_button.button = button;
+     ev->pointer_button.pressed = pressed;
+     ring_commit();
+@@ -646,6 +984,7 @@ void input_handler_send_pointer_scroll(struct compositor_server *server,
+     }
+     ev->type = INPUT_POINTER_SCROLL;
+     ev->timestamp_msec = timestamp_msec;
++    ev->window_id = 0;
+     ev->pointer_scroll.dx = dx;
+     ev->pointer_scroll.dy = dy;
+     ring_commit();
+diff --git a/compositor/native/src/input_handler.h b/compositor/native/src/input_handler.h
+index e9270fb..0818bd9 100644
+--- a/compositor/native/src/input_handler.h
++++ b/compositor/native/src/input_handler.h
+@@ -45,6 +45,34 @@ void input_handler_send_touch_cancel(struct compositor_server *server,
+                                      int32_t touch_id,
+                                      uint32_t timestamp_msec);
+ 
++/* Window-scoped variants for independent multi-window Android surfaces. */
++void input_handler_send_touch_down_for_window(struct compositor_server *server,
++                                              int window_id, int32_t touch_id,
++                                              double x, double y,
++                                              uint32_t timestamp_msec);
++void input_handler_send_touch_motion_for_window(struct compositor_server *server,
++                                                int window_id, int32_t touch_id,
++                                                double x, double y,
++                                                uint32_t timestamp_msec);
++void input_handler_send_touch_up_for_window(struct compositor_server *server,
++                                            int window_id, int32_t touch_id,
++                                            uint32_t timestamp_msec);
++void input_handler_send_touch_cancel_for_window(struct compositor_server *server,
++                                                int window_id, int32_t touch_id,
++                                                uint32_t timestamp_msec);
++void input_handler_send_pointer_motion_for_window(struct compositor_server *server,
++                                                  int window_id, double x,
++                                                  double y,
++                                                  uint32_t timestamp_msec);
++void input_handler_send_pointer_button_for_window(struct compositor_server *server,
++                                                  int window_id,
++                                                  uint32_t button, int pressed,
++                                                  uint32_t timestamp_msec);
++void input_handler_send_pointer_scroll_for_window(struct compositor_server *server,
++                                                  int window_id, double dx,
++                                                  double dy,
++                                                  uint32_t timestamp_msec);
++
+ void input_handler_send_pointer_motion(struct compositor_server *server,
+                                        double x, double y,
+                                        uint32_t timestamp_msec);
+diff --git a/compositor/native/src/jni_bridge.c b/compositor/native/src/jni_bridge.c
+index 04b1c4b..ccc9042 100644
+--- a/compositor/native/src/jni_bridge.c
++++ b/compositor/native/src/jni_bridge.c
+@@ -33,6 +33,7 @@
+ #include <jni.h>
+ #include <errno.h>
+ #include <pthread.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <stdint.h>
+ #include <string.h>
+@@ -555,6 +556,212 @@ static const JNINativeMethod g_methods[] = {
+                                 (void *)native_start_test_client},
+ };
+ 
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_setOutputScale(
++        JNIEnv *env, jobject thiz, jint scale_120) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_set_output_scale(g_server, (int)scale_120);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_setRefreshRate(
++        JNIEnv *env, jobject thiz, jint refresh_mhz) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_set_refresh_rate(g_server, (int)refresh_mhz);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_setWindowMode(
++        JNIEnv *env, jobject thiz, jint mode) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_set_window_mode(g_server, (int)mode);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_notifyVsync(
++        JNIEnv *env, jobject thiz, jlong frame_time_nanos) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_notify_vsync(g_server, (int64_t)frame_time_nanos);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT jstring JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_nativePollWindowEvent(
++        JNIEnv *env, jobject thiz) {
++    (void)thiz;
++    int type = 0;
++    int window_id = 0;
++    int found = 0;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        found = compositor_server_poll_window_event(
++            g_server, &type, &window_id);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++    if (!found) return NULL;
++    char buf[64];
++    snprintf(buf, sizeof(buf), "%s\t%d",
++             type == 1 ? "OPEN" : "CLOSE", window_id);
++    return (*env)->NewStringUTF(env, buf);
++}
++
++JNIEXPORT jboolean JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_attachSecondaryWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id, jobject surface) {
++    (void)thiz;
++    if (!surface || window_id <= 0) return JNI_FALSE;
++    ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
++    if (!window) return JNI_FALSE;
++    jboolean result = JNI_FALSE;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_attach_secondary_window(
++            g_server, (int)window_id, window);
++        result = JNI_TRUE;
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++    ANativeWindow_release(window);
++    return result;
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_closeSecondaryWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_close_secondary_window(g_server, (int)window_id);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_detachSecondaryWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_detach_secondary_window(g_server, (int)window_id);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_resizeSecondaryWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id, jint width, jint height) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_resize_secondary_window(
++            g_server, (int)window_id, (int)width, (int)height);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++static int scoped_touch_id(int window_id, int touch_id) {
++    if (window_id <= 0) return touch_id;
++    return (window_id & 0x3fff) * 16 + (touch_id & 0x0f);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_sendTouchForWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id, jint id, jint action,
++        jfloat x, jfloat y, jlong timestamp_ms) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (!g_server) {
++        pthread_mutex_unlock(&g_server_mutex);
++        return;
++    }
++    int32_t scoped = scoped_touch_id((int)window_id, (int)id);
++    uint32_t ts = (uint32_t)timestamp_ms;
++    switch (action) {
++    case 0:
++        input_handler_send_touch_down_for_window(
++            g_server, (int)window_id, scoped, x, y, ts);
++        break;
++    case 1:
++        input_handler_send_touch_up_for_window(
++            g_server, (int)window_id, scoped, ts);
++        break;
++    case 2:
++        input_handler_send_touch_motion_for_window(
++            g_server, (int)window_id, scoped, x, y, ts);
++        break;
++    case 3:
++        input_handler_send_touch_cancel_for_window(
++            g_server, (int)window_id, scoped, ts);
++        break;
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_sendPointerMotionForWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id, jfloat x, jfloat y,
++        jlong timestamp_ms) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        input_handler_send_pointer_motion_for_window(
++            g_server, (int)window_id, x, y, (uint32_t)timestamp_ms);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_sendPointerButtonForWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id, jint button, jint action,
++        jlong timestamp_ms) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        input_handler_send_pointer_button_for_window(
++            g_server, (int)window_id, (uint32_t)button, (int)action,
++            (uint32_t)timestamp_ms);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_sendPointerScrollForWindowNative(
++        JNIEnv *env, jobject thiz, jint window_id, jfloat dx, jfloat dy,
++        jlong timestamp_ms) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        input_handler_send_pointer_scroll_for_window(
++            g_server, (int)window_id, dx, dy, (uint32_t)timestamp_ms);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
+ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+     (void)reserved;
+     JNIEnv *env;
+diff --git a/compositor/native/src/text_input_handler.c b/compositor/native/src/text_input_handler.c
+index 66f78a8..2751c49 100644
+--- a/compositor/native/src/text_input_handler.c
++++ b/compositor/native/src/text_input_handler.c
+@@ -244,6 +244,7 @@ struct text_input {
+     struct wl_list link;  /* in text_inputs list */
+     bool pending_enabled;
+     bool current_enabled;
++    bool suppressed_show;
+     uint32_t serial;
+     bool entered;
+     struct wlr_surface *entered_surface;
+@@ -396,6 +397,7 @@ static void clear_committed_text_input_state(struct text_input *ti) {
+ }
+ 
+ static void reset_text_input_request_state(struct text_input *ti) {
++    ti->suppressed_show = false;
+     clear_pending_text_input_state(ti);
+     clear_committed_text_input_state(ti);
+     clear_surrounding_text_state(ti);
+@@ -446,15 +448,21 @@ static void handle_focused_text_input_surface_destroy(struct wl_listener *listen
+ 
+ void text_input_handle_keyboard_leave(struct compositor_server *server,
+                                       struct wlr_surface *surface) {
++    if (server) server->ime_user_interacted = false;
+     clear_text_input_focus(server, surface, true);
+ }
+ 
++void text_input_note_user_interaction(struct compositor_server *server) {
++    if (server) server->ime_user_interacted = true;
++}
++
+ void text_input_handle_keyboard_enter(struct compositor_server *server,
+                                       struct wlr_surface *surface) {
+     if (!server || !surface || !surface->resource) return;
+ 
+     if (focused_text_input_surface == surface) return;
+     clear_text_input_focus(server, NULL, true);
++    server->ime_user_interacted = false;
+ 
+     focused_text_input_surface = surface;
+     remove_focused_surface_listener();
+@@ -597,10 +605,25 @@ static void ti_commit(struct wl_client *client,
+ 
+     if (ti->current_enabled) {
+         set_active_text_input(ti);
+-        if (!was_enabled && g_text_input_server) {
++        if (!was_enabled) {
++            if (g_text_input_server && g_text_input_server->ime_user_interacted) {
++                request_ime_show(g_text_input_server);
++                ti->suppressed_show = false;
++            } else {
++                /* Toolkits often enable text-input as soon as the window maps.
++                 * Suppress that startup request; show IME only after a real tap
++                 * and a subsequent text-input state commit from the client. */
++                ti->suppressed_show = true;
++            }
++        } else if (ti->suppressed_show && g_text_input_server &&
++                   g_text_input_server->ime_user_interacted &&
++                   (ti->pending_surrounding_text_set ||
++                    ti->pending_cursor_rectangle_set)) {
+             request_ime_show(g_text_input_server);
++            ti->suppressed_show = false;
+         }
+     } else {
++        ti->suppressed_show = false;
+         if (was_active) {
+             set_active_text_input(NULL);
+             if (was_enabled && g_text_input_server) {
+@@ -721,6 +744,7 @@ static void bind_manager(struct wl_client *client, void *data,
+ /* ------------------------------------------------------------------ */
+ 
+ int text_input_handler_init(struct compositor_server *server) {
++    server->ime_user_interacted = false;
+     wl_list_init(&text_inputs);
+     wl_list_init(&focused_text_input_surface_destroy_listener.link);
+     focused_text_input_surface = NULL;
+diff --git a/compositor/native/src/text_input_handler.h b/compositor/native/src/text_input_handler.h
+index 9ae0150..d925819 100644
+--- a/compositor/native/src/text_input_handler.h
++++ b/compositor/native/src/text_input_handler.h
+@@ -70,6 +70,9 @@ void text_input_handle_keyboard_leave(struct compositor_server *server,
+ /** Whether a focused zwp_text_input_v3 resource is currently enabled. */
+ bool text_input_has_active_text_input(void);
+ 
++/** Record a real user tap/click so an IME show request from the client is honored. */
++void text_input_note_user_interaction(struct compositor_server *server);
++
+ /** Notify the compositor that the Android soft keyboard was shown. */
+ void text_input_handle_ime_shown(struct compositor_server *server);
+ 

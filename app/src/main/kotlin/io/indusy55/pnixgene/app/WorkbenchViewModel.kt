@@ -5,11 +5,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.indusy55.pnixgene.PnixgeneApp
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
+import io.indusy55.pnixgene.core.environment.BootstrapConfig
+import io.indusy55.pnixgene.core.environment.RootfsBootstrap
 import io.indusy55.pnixgene.core.model.LaunchError
 import io.indusy55.pnixgene.core.model.LaunchErrorCode
 import io.indusy55.pnixgene.core.runtime.ProotCommandBuilder
 import io.indusy55.pnixgene.core.runtime.WaylandEndpoint
 import io.indusy55.pnixgene.core.session.DesktopLaunchPlanner
+import io.indusy55.pnixgene.core.session.GuestAudioSession
 import io.indusy55.pnixgene.runtime.StartOutcome
 import java.io.File
 import java.util.Locale
@@ -209,13 +212,26 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         endpoint = endpoint,
         extra = mapOf("PNIX_DESKTOP_ID" to entry.id, "PNIX_DESKTOP_NAME" to entry.name),
       )
+    val rootfsPath = _state.value.rootfsPath ?: graph.loadEnvironment(envId)?.rootfsPath ?: ""
+    if (rootfsPath.isNotBlank()) {
+      runCatching {
+        RootfsBootstrap(File(rootfsPath), BootstrapConfig(bridgeToken = graph.bridgeToken)).applyBridge()
+      }
+    }
+    val (launchArgv, launchEnv) =
+      GuestAudioSession.wrap(
+        rootfsPath = rootfsPath,
+        argv = planned.argv,
+        guestEnv = guestEnv,
+        enabled = graph.settingsStore.audioEnabled.value,
+      )
     val outcome =
       graph.runtime.startProcess(
         envId = envId,
-        rootfsPath = _state.value.rootfsPath ?: graph.loadEnvironment(envId)?.rootfsPath ?: "",
-        argv = planned.argv,
+        rootfsPath = rootfsPath,
+        argv = launchArgv,
         workDir = planned.workDir,
-        guestEnv = guestEnv,
+        guestEnv = launchEnv,
         endpoint = endpoint,
         onLine = { line ->
           if (processGeneration == generation) {

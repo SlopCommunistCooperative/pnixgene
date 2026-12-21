@@ -6,6 +6,7 @@ import android.content.ServiceConnection
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.indusy55.pnixgene.app.AppWindowViewModel
+import io.indusy55.pnixgene.app.requestPeakDisplayRefresh
 import io.indusy55.pnixgene.bridge.BridgeService
 import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.DisplayScale
@@ -45,6 +47,15 @@ open class AppWindowActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    requestPeakDisplayRefresh()
+    onBackPressedDispatcher.addCallback(
+      this,
+      object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+          moveTaskToBack(true)
+        }
+      },
+    )
     requestedTarget.value = intent.extractTarget()
     requestedResolution.value = intent.extractResolution()
     requestedScale.value = intent.extractScale()
@@ -76,7 +87,11 @@ open class AppWindowActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    intent.extractTarget()?.let { requestedTarget.value = it }
+    val next = intent.extractTarget()
+    if (next != null && next != requestedTarget.value) {
+      SlotBrokerBridge.closeAll()
+      requestedTarget.value = next
+    }
     requestedResolution.value = intent.extractResolution()
     requestedScale.value = intent.extractScale()
   }
@@ -91,12 +106,13 @@ open class AppWindowActivity : ComponentActivity() {
     }
   }
 
-  override fun onStop() {
+  override fun onDestroy() {
+    SlotBrokerBridge.closeAll()
     if (bridgeBound) {
       runCatching { unbindService(bridgeConnection) }
       bridgeBound = false
     }
-    super.onStop()
+    super.onDestroy()
   }
 
   private fun Intent.extractTarget(): Pair<String, String>? {

@@ -6,6 +6,7 @@ import android.content.ServiceConnection
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.indusy55.pnixgene.app.MainViewModel
+import io.indusy55.pnixgene.app.requestPeakDisplayRefresh
 import io.indusy55.pnixgene.bridge.BridgeService
 import io.indusy55.pnixgene.core.session.LaunchIntents
 import io.indusy55.pnixgene.ui.PnixgeneApp
@@ -33,6 +35,17 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    requestPeakDisplayRefresh()
+    // System Back from the launcher host backgrounds its task instead of finishing it, so the
+    // main program stays available in Recents alongside any GUI app windows.
+    onBackPressedDispatcher.addCallback(
+      this,
+      object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+          moveTaskToBack(true)
+        }
+      },
+    )
     if (savedInstanceState == null) {
       externalLaunch.value = intent.extractLaunch()
     }
@@ -67,12 +80,12 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  override fun onStop() {
+  override fun onDestroy() {
     if (bridgeBound) {
       runCatching { unbindService(bridgeConnection) }
       bridgeBound = false
     }
-    super.onStop()
+    super.onDestroy()
   }
 
   private fun Intent.extractLaunch(): Pair<String, String?>? {

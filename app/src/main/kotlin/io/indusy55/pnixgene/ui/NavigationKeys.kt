@@ -17,4 +17,3 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class AppDetailKey(val envId: String, val desktopId: String) : NavKey
 
-@Serializable data class WorkbenchKey(val envId: String, val desktopId: String? = null) : NavKey

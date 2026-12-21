@@ -119,6 +119,7 @@ class RootfsBootstrap(
     writeExecutable("usr/local/bin/pnix-clipboard", PNIX_CLIPBOARD_SCRIPT)
     writeExecutable("usr/local/bin/pnix-audio-up", PNIX_AUDIO_UP_SCRIPT)
     writeExecutable("usr/local/bin/pnix-audio-stop", PNIX_AUDIO_STOP_SCRIPT)
+    writeExecutable("usr/local/bin/pnix-audio-session", PNIX_AUDIO_SESSION_SCRIPT)
     writeExecutable("usr/local/bin/pnix-bootstrap-desktop", PNIX_BOOTSTRAP_DESKTOP_SCRIPT)
     // Debian's Chromium launcher sources /etc/chromium.d/* before exec. PRoot presents a fake
     // uid 0 inside Android's app sandbox, which Chromium's SUID/namespace sandbox rejects.
@@ -163,6 +164,7 @@ class RootfsBootstrap(
         "pnix-clipboard",
         "pnix-audio-up",
         "pnix-audio-stop",
+        "pnix-audio-session",
         "pnix-bootstrap-desktop",
       )
 
@@ -282,12 +284,23 @@ private val PNIX_AUDIO_UP_SCRIPT =
     """
     #!/bin/bash
     # Start guest PulseAudio null sinks and stream PCM to the Pnixgene Android audio bridge.
+    # PRoot's fake-root UID breaks PulseAudio Unix-socket peer authentication, so bind the
+    # private PulseAudio server to loopback TCP instead.
     set -u
     command -v pulseaudio >/dev/null 2>&1 || { echo "pulseaudio is not installed; run pnix-bootstrap-desktop" >&2; exit 1; }
     command -v socat >/dev/null 2>&1 || { echo "socat is not installed; run pnix-bootstrap-desktop" >&2; exit 1; }
     command -v parec >/dev/null 2>&1 || { echo "pulseaudio-utils is not installed" >&2; exit 1; }
 
-    pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1 || true
+    PORT="§{PNIX_PULSE_PORT:-47628}"
+    export PULSE_SERVER="tcp:127.0.0.1:§PORT"
+    pulseaudio --kill >/dev/null 2>&1 || true
+    pulseaudio --daemonize=no --exit-idle-time=-1 \
+      --load="module-native-protocol-tcp listen=127.0.0.1 port=§PORT auth-anonymous=1 auth-ip-acl=127.0.0.1/32" \
+      >/tmp/pnix-audio-up.log 2>&1 &
+    for i in §(seq 1 60); do
+      pactl info >/dev/null 2>&1 && break
+      sleep 0.1
+    done
     pactl load-module module-null-sink sink_name=pnix_output sink_properties=device.description=PnixOutput >/dev/null 2>&1 || true
     pactl load-module module-null-sink sink_name=pnix_input sink_properties=device.description=PnixInput >/dev/null 2>&1 || true
     pactl set-default-sink pnix_output >/dev/null 2>&1 || true
@@ -311,6 +324,85 @@ private val PNIX_AUDIO_UP_SCRIPT =
       echo §! > /run/pnix/audio-mic.pid
       echo "Pnixgene microphone bridge started"
     fi
+    """,
+  )
+
+/**
+ * Runs one Desktop Entry application with its own private PulseAudio server bridged to the
+ * host Android AudioTrack/AudioRecord loopback endpoints. One instance per launched app avoids
+ * PRoot tracer lifetimes and lets multiple multi-window slots output audio concurrently.
+ */
+private val PNIX_AUDIO_SESSION_SCRIPT =
+  RootfsBootstrap.sh(
+    """
+    #!/bin/bash
+    # Usage: pnix-audio-session <guest-executable> [args...]  (PNIX_PULSE_PORT selects TCP port)
+    set -u
+    PORT="§{PNIX_PULSE_PORT:-}"
+    if [ -z "§PORT" ]; then
+      exec "§@"
+    fi
+    export PULSE_SERVER="tcp:127.0.0.1:§PORT"
+    export PULSE_LATENCY_MSEC="§{PULSE_LATENCY_MSEC:-30}"
+    RUNTIME="§{XDG_RUNTIME_DIR:-/tmp}/pnix-audio-§PORT"
+    mkdir -p "§RUNTIME" 2>/dev/null || true
+    chmod 700 "§RUNTIME" 2>/dev/null || true
+    LOG="/tmp/pnix-audio-§PORT.log"
+    PULSE_PID=""
+    PLAY_PID=""
+    MIC_PID=""
+    APP_PID=""
+
+    cleanup() {
+      trap - EXIT INT TERM HUP
+      if [ -n "§APP_PID" ]; then kill "§APP_PID" 2>/dev/null || true; fi
+      for pid in "§PLAY_PID" "§MIC_PID"; do
+        if [ -n "§pid" ]; then
+          kill -TERM -- "-§pid" 2>/dev/null || kill "§pid" 2>/dev/null || true
+        fi
+      done
+      if [ -n "§PULSE_PID" ]; then kill "§PULSE_PID" 2>/dev/null || true; fi
+      wait 2>/dev/null || true
+    }
+    trap cleanup EXIT INT TERM HUP
+
+    command -v pulseaudio >/dev/null 2>&1 || { exec "§@"; }
+    pulseaudio --daemonize=no --exit-idle-time=-1 \
+      --load="module-native-protocol-tcp listen=127.0.0.1 port=§PORT auth-anonymous=1 auth-ip-acl=127.0.0.1/32" \
+      >"§LOG" 2>&1 &
+    PULSE_PID=§!
+
+    READY=0
+    for i in §(seq 1 60); do
+      if pactl info >/dev/null 2>&1; then READY=1; break; fi
+      if ! kill -0 "§PULSE_PID" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    if [ "§READY" = "1" ]; then
+      if command -v pactl >/dev/null 2>&1; then
+        pactl load-module module-null-sink sink_name=pnix_output sink_properties=device.description=PnixOutput >/dev/null 2>&1 || true
+        pactl load-module module-null-sink sink_name=pnix_input sink_properties=device.description=PnixInput >/dev/null 2>&1 || true
+        pactl set-default-sink pnix_output >/dev/null 2>&1 || true
+        pactl set-default-source pnix_input.monitor >/dev/null 2>&1 || true
+      fi
+      if command -v parec >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
+        setsid bash -c 'exec 2>/dev/null; parec --device=pnix_output.monitor --format=s16le --rate=48000 --channels=2 --latency-msec=25 | socat - TCP:127.0.0.1:47616,forever,interval=1' &
+        PLAY_PID=§!
+      fi
+      if command -v pacat >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
+        setsid bash -c 'exec 2>/dev/null; socat TCP:127.0.0.1:47617,forever,interval=1 - | pacat --playback --device=pnix_input --format=s16le --rate=48000 --channels=1 --latency-msec=25' &
+        MIC_PID=§!
+      fi
+    else
+      echo "pnix-audio-session: PulseAudio bridge failed on TCP §PORT" >&2
+    fi
+
+    "§@" &
+    APP_PID=§!
+    wait "§APP_PID"
+    STATUS=§?
+    APP_PID=""
+    exit "§STATUS"
     """,
   )
 
@@ -356,15 +448,19 @@ private val PNIX_BOOTSTRAP_DESKTOP_SCRIPT =
       apt-get -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=1 "$@"
     }
     apt_get update || echo "pnix-bootstrap-desktop: apt update failed; trying cached indexes"
-    if ! apt_get install -y --no-install-recommends \
-      xwayland xterm x11-apps pulseaudio pulseaudio-utils socat \
-      libgl1-mesa-dri libegl1 libgles2 libwayland-client0 fonts-dejavu-core desktop-file-utils; then
+    DESKTOP_PACKAGES="xwayland xterm x11-apps pulseaudio pulseaudio-utils socat libgl1-mesa-dri libegl1 libgles2 libwayland-client0 desktop-file-utils locales fontconfig fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji"
+    if ! apt_get install -y --no-install-recommends §DESKTOP_PACKAGES; then
       apt_get -f install -y --no-install-recommends || true
-      apt_get install -y --no-install-recommends \
-        xwayland xterm x11-apps pulseaudio pulseaudio-utils socat \
-        libgl1-mesa-dri libegl1 libgles2 libwayland-client0 fonts-dejavu-core desktop-file-utils
+      apt_get install -y --no-install-recommends §DESKTOP_PACKAGES
     fi
     apt_get install -y --no-install-recommends mousepad dbus-x11 || echo "pnix-bootstrap-desktop: optional packages skipped"
+    # Generate the locales XDG apps expect; the minimal LXC image ships locale.gen unconfigured.
+    if [ -f /etc/locale.gen ]; then
+      sed -i -e 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' -e 's/^# *zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen || true
+      grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen
+      grep -q '^zh_CN.UTF-8 UTF-8' /etc/locale.gen || echo 'zh_CN.UTF-8 UTF-8' >> /etc/locale.gen
+      command -v locale-gen >/dev/null 2>&1 && locale-gen >/dev/null 2>&1 || true
+    fi
 
     APPS=/usr/local/share/applications
     mkdir -p "§APPS"

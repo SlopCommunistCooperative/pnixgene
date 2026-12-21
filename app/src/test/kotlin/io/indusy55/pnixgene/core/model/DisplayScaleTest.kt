@@ -14,6 +14,12 @@ class DisplayScaleTest {
     assertEquals(150, DisplayScale.LARGE.scale120)
     assertEquals(50, DisplayScale.HALF.percent)
     assertEquals(360, DisplayScale.TRIPLE.scale120)
+    assertEquals("2.25×", DisplayScale.LARGE_225.label)
+    assertEquals("2.5×", DisplayScale.LARGE_25.label)
+    assertEquals("2.75×", DisplayScale.LARGE_275.label)
+    assertEquals(270, DisplayScale.LARGE_225.scale120)
+    assertEquals(300, DisplayScale.LARGE_25.scale120)
+    assertEquals(330, DisplayScale.LARGE_275.scale120)
   }
 
   @Test

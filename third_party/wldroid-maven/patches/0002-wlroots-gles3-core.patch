@@ -1,0 +1,20 @@
+diff --git a/render/gles2/renderer.c b/render/gles2/renderer.c
+index 8718630..756324a 100644
+--- a/render/gles2/renderer.c
++++ b/render/gles2/renderer.c
+@@ -645,7 +645,14 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
+ 		free(renderer);
+ 		return NULL;
+ 	}
+-	if (!check_gl_ext(exts_str, "GL_EXT_unpack_subimage")) {
++	// GLES 3.0 core includes UNPACK_ROW_LENGTH / UNPACK_SKIP_* pixel store
++	// state; Android's EGL gives us an ES 3.2 context (Adreno), so the
++	// GL_EXT_unpack_subimage extension string is absent even though wlroots'
++	// pixel-store calls work. Accept ES 3.x core as equivalent.
++	const char *gl_version_str = (const char *)glGetString(GL_VERSION);
++	bool gles3_core = gl_version_str != NULL &&
++		strncmp(gl_version_str, "OpenGL ES 3", 11) == 0;
++	if (!check_gl_ext(exts_str, "GL_EXT_unpack_subimage") && !gles3_core) {
+ 		wlr_log(WLR_ERROR, "GL_EXT_unpack_subimage not supported");
+ 		free(renderer);
+ 		return NULL;

@@ -401,6 +401,10 @@
     <string name="environment_detail_deb_body">Install a local .deb into this environment. APT resolves and downloads its repository dependencies, then runs noninteractive dpkg configuration.</string>
     <string name="environment_detail_deb_action">Install .deb package</string>
 
+    <!-- Background session -->
+    <string name="session_foreground_channel">Background session</string>
+    <string name="session_foreground_text">Linux apps and audio are running in the background.</string>
+
     <!-- Shortcut trampoline -->
     <string name="shortcut_missing">The pinned app is unavailable. Open Pnixgene and try again.</string>
 </resources>

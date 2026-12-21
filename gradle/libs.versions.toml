@@ -16,7 +16,7 @@ nav3Core = "1.0.1"
 lifecycleViewmodelNav3 = "2.10.0"
 commonsCompress = "1.28.0"
 xz = "1.13"
-wldroid = "0.0.5-pnix3"
+wldroid = "0.0.5-pnix8"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }

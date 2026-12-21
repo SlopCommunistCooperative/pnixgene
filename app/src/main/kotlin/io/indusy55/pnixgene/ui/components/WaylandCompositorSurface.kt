@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -12,6 +13,8 @@ import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
 import android.text.InputType
+import android.view.Choreographer
+import android.view.Display
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -39,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.indusy55.pnixgene.app.WaylandNative
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.computeWaylandViewport
@@ -51,6 +56,7 @@ import nu.shel.wldroid.compositor.CompositorConfig
 import nu.shel.wldroid.compositor.CompositorInput
 import nu.shel.wldroid.compositor.CompositorSession
 import nu.shel.wldroid.compositor.CompositorState
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -77,6 +83,122 @@ class WaylandKeyboardController internal constructor(
 }
 
 /**
+ * Routes text-input-v3 show/hide requests from the single native compositor to the
+ * Android window that currently has input focus. Slot child windows live in the same
+ * process as their parent compositor, so a process-wide registry is sufficient.
+ */
+object WaylandImeRouter {
+  @Volatile var activeWindowId: Int = 0
+    private set
+
+  private val controllers = ConcurrentHashMap<Int, WaylandKeyboardController>()
+  private val remoteActions = ConcurrentHashMap<Int, (Boolean) -> Unit>()
+
+  fun setActive(windowId: Int) {
+    activeWindowId = windowId
+  }
+
+  fun register(windowId: Int, controller: WaylandKeyboardController) {
+    controllers[windowId] = controller
+  }
+
+  fun unregister(windowId: Int) {
+    controllers.remove(windowId)
+    if (activeWindowId == windowId) activeWindowId = 0
+  }
+
+  /** Registers the primary-process handler for a secondary window living in another process. */
+  fun registerRemote(windowId: Int, action: (Boolean) -> Unit) {
+    remoteActions[windowId] = action
+  }
+
+  fun unregisterRemote(windowId: Int) {
+    remoteActions.remove(windowId)
+  }
+
+  private fun dispatch(show: Boolean) {
+    val active = activeWindowId
+    controllers[active]?.let { controller ->
+      if (show) controller.show() else controller.hide()
+      return
+    }
+    remoteActions[active]?.let { action ->
+      action(show)
+      return
+    }
+    if (active != 0) {
+      controllers[0]?.let { controller ->
+        if (show) controller.show() else controller.hide()
+        return
+      }
+    }
+    if (show) remoteActions[0]?.invoke(true) else remoteActions[0]?.invoke(false)
+  }
+
+  fun dispatchShow() = dispatch(true)
+
+  fun dispatchHide() = dispatch(false)
+}
+
+/**
+ * Window-scoped input sink used by [WaylandSurfaceView]. The primary window writes directly
+ * to the local JNI compositor adapter; cross-process secondary windows send the same input
+ * over a Messenger to the slot compositor process.
+ */
+interface GuestInputTransport {
+  fun noteUserInteraction() {}
+  fun sendTouch(id: Int, action: Int, x: Float, y: Float, time: Long)
+  fun sendPointerMotion(x: Float, y: Float, time: Long)
+  fun sendPointerButton(button: Int, action: Int, time: Long)
+  fun sendPointerScroll(dx: Float, dy: Float, time: Long)
+  fun sendKeyEvent(keyCode: Int, action: Int, time: Long)
+  fun commitText(text: String)
+  fun deleteSurroundingText(beforeLength: Int, afterLength: Int)
+  fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int)
+  fun hasActiveTextInput(): Boolean
+  fun notifyImeShown()
+  fun notifyImeHidden()
+}
+
+/** Direct in-process JNI transport for the primary compositor window. */
+class LocalGuestInput(
+  private val input: CompositorInput,
+  private val activeWindowId: Int = 0,
+) : GuestInputTransport {
+  override fun noteUserInteraction() = WaylandImeRouter.setActive(activeWindowId)
+
+  override fun sendTouch(id: Int, action: Int, x: Float, y: Float, time: Long) {
+    input.sendTouchEvent(id, action, x, y, time)
+  }
+
+  override fun sendPointerMotion(x: Float, y: Float, time: Long) =
+    input.sendPointerMotion(x, y, time)
+
+  override fun sendPointerButton(button: Int, action: Int, time: Long) =
+    input.sendPointerButton(button, action, time)
+
+  override fun sendPointerScroll(dx: Float, dy: Float, time: Long) =
+    input.sendPointerScroll(dx, dy, time)
+
+  override fun sendKeyEvent(keyCode: Int, action: Int, time: Long) =
+    input.sendKeyEvent(keyCode, action, time)
+
+  override fun commitText(text: String) = input.commitText(text)
+
+  override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) =
+    input.deleteSurroundingText(beforeLength, afterLength)
+
+  override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) =
+    input.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+
+  override fun hasActiveTextInput(): Boolean = input.hasActiveTextInput()
+
+  override fun notifyImeShown() = input.notifyImeShown()
+
+  override fun notifyImeHidden() = input.notifyImeHidden()
+}
+
+/**
  * Hosts a single WLDroid wlroots session in an Android SurfaceView.
  *
  * Resolution and scale are handled here rather than by scaling the Android view:
@@ -96,6 +218,7 @@ fun WaylandCompositorSurface(
   session: CompositorSession,
   resolution: DisplayResolution,
   displayScale: DisplayScale,
+  windowMode: Int = WaylandNative.WINDOW_MODE_SINGLE_FLOATING,
   modifier: Modifier = Modifier,
   onClientCountChange: (Int) -> Unit = {},
   onKeyboardControllerChange: (WaylandKeyboardController?) -> Unit = {},
@@ -123,13 +246,17 @@ fun WaylandCompositorSurface(
         hideAction = { hostRef.get()?.hideKeyboard(notifyNative = true) },
       )
     }
+  DisposableEffect(session) {
+    WaylandImeRouter.register(0, keyboardController)
+    onDispose { WaylandImeRouter.unregister(0) }
+  }
   LaunchedEffect(host) {
     onKeyboardControllerChange(if (host != null) keyboardController else null)
   }
 
   AndroidView(
     factory = { context ->
-      WaylandHostContainer(context, session).also { container ->
+      WaylandHostContainer(context, session, windowMode).also { container ->
         container.onRuntimeError = onRuntimeError
         container.updateConfig(resolution, displayScale)
         hostRef.set(container)
@@ -184,8 +311,8 @@ private suspend fun launchImePipeReader(
           if (bytesRead <= 0) break
           val host = hostRef.get() ?: continue
           when (buffer[0].toInt().toChar()) {
-            'S' -> host.post { host.showKeyboard(notifyNative = false) }
-            'H' -> host.post { host.hideKeyboard(notifyNative = false) }
+            'S' -> host.post { WaylandImeRouter.dispatchShow() }
+            'H' -> host.post { WaylandImeRouter.dispatchHide() }
           }
         } catch (e: ErrnoException) {
           if (e.errno == OsConstants.EAGAIN || e.errno == OsConstants.EINTR) continue
@@ -201,8 +328,9 @@ private suspend fun launchImePipeReader(
 private class WaylandHostContainer(
   context: Context,
   private val session: CompositorSession,
+  private val windowMode: Int,
 ) : FrameLayout(context) {
-  val surfaceView = WaylandSurfaceView(context, session)
+  val surfaceView = WaylandSurfaceView(context, LocalGuestInput(session.input))
   var onRuntimeError: (String) -> Unit = {}
 
   private var resolution = DisplayResolution.AUTO
@@ -218,6 +346,88 @@ private class WaylandHostContainer(
   private var appliedBaseHeight = -1
   private var appliedScale120 = -1
 
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      WaylandImeRouter.setActive(0)
+      surfaceView.requestFocus()
+    }
+  }
+
+  private val displayManager = context.getSystemService(DisplayManager::class.java)
+  private val choreographer = Choreographer.getInstance()
+  private var attachedToWindow = false
+  private var vsyncScheduled = false
+  private var refreshProbeCounter = 0L
+  private var appliedRefreshMhz = -1
+  private var refreshErrorReported = false
+  private var appliedWindowMode = -1
+
+  private val displayListener =
+    object : DisplayManager.DisplayListener {
+      override fun onDisplayAdded(displayId: Int) = Unit
+
+      override fun onDisplayRemoved(displayId: Int) = Unit
+
+      override fun onDisplayChanged(displayId: Int) {
+        if (displayId == Display.DEFAULT_DISPLAY) syncDisplayRefresh(force = true)
+      }
+    }
+
+  private val vsyncCallback =
+    Choreographer.FrameCallback { frameTimeNanos ->
+      vsyncScheduled = false
+      if (released || !attachedToWindow) return@FrameCallback
+      val sessionState = session.state.value
+      if (sessionState == CompositorState.RUNNING ||
+        sessionState == CompositorState.PAUSED) {
+        // Keep driving the compositor clock while paused: secondary guest windows in
+        // multi-window mode keep rendering even when the primary Android window is hidden.
+        WaylandNative.notifyVsync(frameTimeNanos)
+        if (surfaceActive) {
+          // Follow LTPO/refresh-mode changes made by the system while rendering.
+          if (refreshProbeCounter++ % 30L == 0L || appliedRefreshMhz < 0) {
+            syncDisplayRefresh()
+          }
+        }
+      }
+      scheduleVsync()
+    }
+
+  private fun scheduleVsync() {
+    if (!vsyncScheduled && attachedToWindow && !released) {
+      vsyncScheduled = true
+      choreographer.postFrameCallback(vsyncCallback)
+    }
+  }
+
+  private fun currentDisplayRefreshHz(): Float {
+    val target = display ?: displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+    return target?.refreshRate?.takeIf { it.isFinite() && it >= 1f } ?: 60f
+  }
+
+  private fun syncDisplayRefresh(force: Boolean = false) {
+    if (released) return
+    val refreshHz = currentDisplayRefreshHz()
+    val refreshMhz = (refreshHz * 1000f).roundToInt().coerceIn(1000, 240000)
+    if (!force && appliedRefreshMhz >= 0 && abs(refreshMhz - appliedRefreshMhz) < 250) return
+    if (refreshMhz == appliedRefreshMhz) return
+    if (WaylandNative.applyRefreshRate(refreshHz)) {
+      appliedRefreshMhz = refreshMhz
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val targetSurface = surface
+        if (targetSurface != null && targetSurface.isValid) {
+          runCatching {
+            targetSurface.setFrameRate(refreshHz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+          }
+        }
+      }
+    } else if (!refreshErrorReported) {
+      refreshErrorReported = true
+      reportError(IllegalStateException("Wayland display refresh sync is unavailable"))
+    }
+  }
+
   private val surfaceCallback =
     object : SurfaceHolder.Callback {
       override fun surfaceCreated(holder: SurfaceHolder) {
@@ -228,6 +438,7 @@ private class WaylandHostContainer(
         appliedBaseWidth = -1
         appliedBaseHeight = -1
         appliedScale120 = -1
+        appliedRefreshMhz = -1
         activeInputScale = 1f
         refreshInputMapping()
         surfaceView.requestFocus()
@@ -247,6 +458,7 @@ private class WaylandHostContainer(
         appliedBaseWidth = -1
         appliedBaseHeight = -1
         appliedScale120 = -1
+        appliedRefreshMhz = -1
         val state = session.state.value
         if (state == CompositorState.RUNNING || state == CompositorState.PAUSED) {
           runCatching { session.pause() }
@@ -277,6 +489,21 @@ private class WaylandHostContainer(
     outputScale = newScale
     if (width > 0 && height > 0) updateGeometry(width, height)
     requestLayout()
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    attachedToWindow = true
+    displayManager?.registerDisplayListener(displayListener, null)
+    scheduleVsync()
+  }
+
+  override fun onDetachedFromWindow() {
+    attachedToWindow = false
+    choreographer.removeFrameCallback(vsyncCallback)
+    vsyncScheduled = false
+    runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+    super.onDetachedFromWindow()
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -381,6 +608,7 @@ private class WaylandHostContainer(
       appliedBaseWidth = -1
       appliedBaseHeight = -1
       appliedScale120 = -1
+      appliedRefreshMhz = -1
       applyCompositorGeometry()
     } else if (startedOnCurrentSurface) {
       applyCompositorGeometry()
@@ -392,6 +620,13 @@ private class WaylandHostContainer(
     val state = session.state.value
     if (state != CompositorState.RUNNING && state != CompositorState.PAUSED) return
     runCatching {
+        if (windowMode != appliedWindowMode) {
+          if (WaylandNative.applyWindowMode(windowMode)) {
+            appliedWindowMode = windowMode
+          } else {
+            reportError(IllegalStateException("Wayland window mode is unavailable"))
+          }
+        }
         if (baseWidth != appliedBaseWidth || baseHeight != appliedBaseHeight) {
           session.resizeOutput(baseWidth, baseHeight)
           appliedBaseWidth = baseWidth
@@ -407,6 +642,7 @@ private class WaylandHostContainer(
             reportError(IllegalStateException("Wayland output scale is unavailable"))
           }
         }
+        syncDisplayRefresh(force = true)
       }
       .onFailure { reportError(it) }
   }
@@ -423,12 +659,10 @@ private class WaylandHostContainer(
   }
 }
 
-private class WaylandSurfaceView(
+class WaylandSurfaceView(
   context: Context,
-  private val session: CompositorSession,
+  private val transport: GuestInputTransport,
 ) : SurfaceView(context) {
-  private val input: CompositorInput
-    get() = session.input
 
   private val forwardedTouchIds = mutableSetOf<Int>()
   private var activePointerButton = BTN_LEFT
@@ -463,15 +697,30 @@ private class WaylandSurfaceView(
     return true
   }
 
+  private fun sendTouch(id: Int, action: Int, x: Float, y: Float, time: Long) =
+    transport.sendTouch(id, action, x, y, time)
+
+  private fun sendPointerMotion(x: Float, y: Float, time: Long) =
+    transport.sendPointerMotion(x, y, time)
+
+  private fun sendPointerButton(button: Int, action: Int, time: Long) =
+    transport.sendPointerButton(button, action, time)
+
+  private fun sendPointerScroll(dx: Float, dy: Float, time: Long) =
+    transport.sendPointerScroll(dx, dy, time)
+
   private fun handleTouchEvent(event: MotionEvent) {
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN,
       MotionEvent.ACTION_POINTER_DOWN -> {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+          transport.noteUserInteraction()
+          requestFocus()
+        }
         val index = event.actionIndex
         val id = event.getPointerId(index)
         forwardedTouchIds.add(id)
-        input.sendTouchEvent(
+        sendTouch(
           id,
           MotionEvent.ACTION_DOWN,
           guestX(event, index),
@@ -483,7 +732,7 @@ private class WaylandSurfaceView(
         for (index in 0 until event.pointerCount) {
           val id = event.getPointerId(index)
           if (id !in forwardedTouchIds) continue
-          input.sendTouchEvent(
+          sendTouch(
             id,
             MotionEvent.ACTION_MOVE,
             guestX(event, index),
@@ -497,7 +746,7 @@ private class WaylandSurfaceView(
         val index = event.actionIndex
         val id = event.getPointerId(index)
         if (forwardedTouchIds.remove(id)) {
-          input.sendTouchEvent(
+          sendTouch(
             id,
             MotionEvent.ACTION_UP,
             guestX(event, index),
@@ -509,7 +758,7 @@ private class WaylandSurfaceView(
       MotionEvent.ACTION_CANCEL -> {
         val timestamp = event.eventTime
         for (id in forwardedTouchIds.toList()) {
-          input.sendTouchEvent(id, MotionEvent.ACTION_CANCEL, 0f, 0f, timestamp)
+          sendTouch(id, MotionEvent.ACTION_CANCEL, 0f, 0f, timestamp)
         }
         forwardedTouchIds.clear()
       }
@@ -521,31 +770,32 @@ private class WaylandSurfaceView(
     val y = guestY(event, 0)
     val time = event.eventTime
     // Always report pointer position first so hit testing uses the current location.
-    input.sendPointerMotion(x, y, time)
+    sendPointerMotion(x, y, time)
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        transport.noteUserInteraction()
         activePointerButton = pointerButtonFromButtons(event.buttonState)
         requestFocus()
-        input.sendPointerButton(activePointerButton, 0, time)
+        sendPointerButton(activePointerButton, 0, time)
       }
       MotionEvent.ACTION_UP -> {
         val button = if (event.buttonState != 0) pointerButtonFromButtons(event.buttonState) else activePointerButton
-        input.sendPointerButton(button, 1, time)
+        sendPointerButton(button, 1, time)
       }
       MotionEvent.ACTION_BUTTON_PRESS -> {
         activePointerButton = pointerButtonFromActionButton(event.actionButton)
-        input.sendPointerButton(activePointerButton, 0, time)
+        sendPointerButton(activePointerButton, 0, time)
       }
       MotionEvent.ACTION_BUTTON_RELEASE -> {
-        input.sendPointerButton(activePointerButton, 1, time)
+        sendPointerButton(activePointerButton, 1, time)
       }
       MotionEvent.ACTION_SCROLL -> {
         val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
         val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        input.sendPointerScroll(hScroll, vScroll, time)
+        sendPointerScroll(hScroll, vScroll, time)
       }
       MotionEvent.ACTION_CANCEL -> {
-        runCatching { input.sendPointerButton(activePointerButton, 1, time) }
+        runCatching { sendPointerButton(activePointerButton, 1, time) }
       }
     }
   }
@@ -555,12 +805,12 @@ private class WaylandSurfaceView(
     return when (event.actionMasked) {
       MotionEvent.ACTION_HOVER_MOVE,
       MotionEvent.ACTION_HOVER_ENTER -> {
-        input.sendPointerMotion(guestX(event, 0), guestY(event, 0), event.eventTime)
+        sendPointerMotion(guestX(event, 0), guestY(event, 0), event.eventTime)
         true
       }
       MotionEvent.ACTION_SCROLL -> {
-        input.sendPointerMotion(guestX(event, 0), guestY(event, 0), event.eventTime)
-        input.sendPointerScroll(
+        sendPointerMotion(guestX(event, 0), guestY(event, 0), event.eventTime)
+        sendPointerScroll(
           event.getAxisValue(MotionEvent.AXIS_HSCROLL),
           event.getAxisValue(MotionEvent.AXIS_VSCROLL),
           event.eventTime,
@@ -582,7 +832,7 @@ private class WaylandSurfaceView(
   }
 
   private fun forwardKeyEvent(event: KeyEvent, action: Int): Boolean {
-    input.sendKeyEvent(event.keyCode, action, event.eventTime)
+    transport.sendKeyEvent(event.keyCode, action, event.eventTime)
     return true
   }
 
@@ -595,8 +845,8 @@ private class WaylandSurfaceView(
       override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
         val str = text?.toString() ?: return false
         if (str == "\n" || str == "\r") return sendEnterKey()
-        if (input.hasActiveTextInput()) {
-          input.commitText(str)
+        if (transport.hasActiveTextInput()) {
+          transport.commitText(str)
           return true
         }
         val keyCharMap = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
@@ -609,21 +859,21 @@ private class WaylandSurfaceView(
                 KeyEvent.ACTION_UP -> 1
                 else -> continue
               }
-            input.sendKeyEvent(keyEvent.keyCode, action, keyEvent.eventTime)
+            transport.sendKeyEvent(keyEvent.keyCode, action, keyEvent.eventTime)
           }
         } else {
-          input.commitText(str)
+          transport.commitText(str)
         }
         return true
       }
 
       override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-        input.deleteSurroundingText(beforeLength, afterLength)
+        transport.deleteSurroundingText(beforeLength, afterLength)
         return true
       }
 
       override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
-        input.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+        transport.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
         return true
       }
 
@@ -634,7 +884,7 @@ private class WaylandSurfaceView(
             KeyEvent.ACTION_UP -> 1
             else -> return true
           }
-        input.sendKeyEvent(event.keyCode, action, event.eventTime)
+        transport.sendKeyEvent(event.keyCode, action, event.eventTime)
         return true
       }
 
@@ -642,8 +892,8 @@ private class WaylandSurfaceView(
 
       private fun sendEnterKey(): Boolean {
         val now = SystemClock.uptimeMillis()
-        input.sendKeyEvent(KeyEvent.KEYCODE_ENTER, 0, now)
-        input.sendKeyEvent(KeyEvent.KEYCODE_ENTER, 1, now + 1)
+        transport.sendKeyEvent(KeyEvent.KEYCODE_ENTER, 0, now)
+        transport.sendKeyEvent(KeyEvent.KEYCODE_ENTER, 1, now + 1)
         return true
       }
     }
@@ -659,20 +909,20 @@ private class WaylandSurfaceView(
     }
     val accepted = attempt()
     if (accepted) {
-      if (notifyNative) runCatching { session.input.notifyImeShown() }
+      if (notifyNative) runCatching { transport.notifyImeShown() }
       return
     }
     // First show after inbound focus change can be rejected by IMM until input connection is
     // restarted; retry once on the next loop without showing on arbitrary touches.
     post {
-      if (attempt() && notifyNative) runCatching { session.input.notifyImeShown() }
+      if (attempt() && notifyNative) runCatching { transport.notifyImeShown() }
     }
   }
 
   fun hideKeyboard(notifyNative: Boolean) {
     val imm = context.getSystemService(InputMethodManager::class.java)
     imm?.hideSoftInputFromWindow(windowToken, 0)
-    if (notifyNative) runCatching { session.input.notifyImeHidden() }
+    if (notifyNative) runCatching { transport.notifyImeHidden() }
   }
 
   companion object {

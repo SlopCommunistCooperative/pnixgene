@@ -15,3 +15,11 @@
 **/build/
 .kotlin/
 local.properties
+
+# Vendored WLDroid build outputs (source is tracked under third_party/wldroid-src)
+/third_party/wldroid-src/compositor/native/builddir/
+/third_party/wldroid-src/compositor/native/builddir-cross/
+/third_party/wldroid-src/compositor/native/builddir-native/
+/third_party/wldroid-src/compositor/src/main/jniLibs/
+/third_party/wldroid-src/compositor/build/
+/third_party/wldroid-src/.gradle/

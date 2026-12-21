@@ -1,4 +1,4 @@
-6e2a5baf1eb21e1cb76855235964dc0571438c4423ff0c3c1b56ceb787c3416e  wldroid-compositor-0.0.5-pnix3.aar
+4055929baf3e9afdb1019b8b1cbb1a394c3a3d42a43818f08d080586d9de995a  wldroid-compositor-0.0.5-pnix8.aar
 7de1eebd3903da853a7b8eca3896ab4c4532e751e3a79e03ff05121c91c4e29c  launcher-release.aar
 bd3faac3fe3d0cf032dfbaadffbf43d6b088f2f93351b24c983d713eb2b1b544  proot-release.aar
 42be7e976f0d7188ce42d8afae18008fd4fd2eca2b4546fc3d8bc6b940c1d5c3  shims-release.aar

@@ -43,7 +43,7 @@ class BridgeRuntime(
 
   @Synchronized
   fun start() {
-    var controlError: String? = _status.value.controlError
+    var controlError: String? = null
     if (!controlServer.isRunning) {
       controlError =
         try {
@@ -53,7 +53,18 @@ class BridgeRuntime(
           error.message ?: "control bridge bind failed"
         }
     }
-    val (audioActive, audioError) = restartAudioLocked()
+    val wantedAudio = audioEnabled()
+    val audioRunning = audioServer?.isRunning == true
+    val current = _status.value
+    var audioActive = audioRunning
+    var audioError: String? = current.audioError
+    if (wantedAudio != audioRunning) {
+      val (active, error) = restartAudioLocked()
+      audioActive = active
+      audioError = error
+    } else if (!wantedAudio) {
+      audioError = null
+    }
     _status.value =
       BridgeStatus(
         controlActive = controlServer.isRunning,
