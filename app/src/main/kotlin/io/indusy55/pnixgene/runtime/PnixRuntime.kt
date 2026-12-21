@@ -50,8 +50,9 @@ class PnixRuntime(private val context: Context) {
     guestEnv: Map<String, String> = emptyMap(),
     endpoint: WaylandEndpoint? = null,
     extraBinds: List<PnixBind> = emptyList(),
+    tmpDirOverride: File? = null,
   ): ProotInvocation {
-    val dirs = newSessionDirs(envId)
+    val dirs = newSessionDirs(envId, tmpDirOverride)
     val binds =
       buildList {
         if (endpoint != null) add(PnixBind(endpoint.runtimeDir, endpoint.guestRuntimeDir))
@@ -130,6 +131,7 @@ class PnixRuntime(private val context: Context) {
     guestEnv: Map<String, String> = emptyMap(),
     endpoint: WaylandEndpoint? = null,
     extraBinds: List<PnixBind> = emptyList(),
+    tmpDirOverride: File? = null,
     onLine: (String) -> Unit = {},
     onExit: (Int) -> Unit = {},
   ): StartOutcome {
@@ -143,6 +145,7 @@ class PnixRuntime(private val context: Context) {
         guestEnv = guestEnv,
         endpoint = endpoint,
         extraBinds = extraBinds,
+        tmpDirOverride = tmpDirOverride,
       )
     val process =
       try {
@@ -193,11 +196,12 @@ class PnixRuntime(private val context: Context) {
     val tmpDir: File,
   )
 
-  private fun newSessionDirs(envId: String): SessionDirs {
+  private fun newSessionDirs(envId: String, tmpDirOverride: File? = null): SessionDirs {
     val safeEnv = envId.replace(Regex("[^a-z0-9-]"), "-").take(32).ifEmpty { "env" }
     val index = sessionCounter.incrementAndGet()
     val sessionDir = File(sessionCacheRoot, "$safeEnv/${System.currentTimeMillis()}-$index").absoluteFile
-    val dirs = SessionDirs(File(sessionDir, "proot-tmp"), File(sessionDir, "shm"), File(sessionDir, "tmp"))
+    val tmpDir = tmpDirOverride?.absoluteFile ?: File(sessionDir, "tmp")
+    val dirs = SessionDirs(File(sessionDir, "proot-tmp"), File(sessionDir, "shm"), tmpDir)
     dirs.prootTmpDir.mkdirs()
     dirs.shmDir.mkdirs()
     dirs.tmpDir.mkdirs()

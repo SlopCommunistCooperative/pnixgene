@@ -143,6 +143,7 @@ class PcmBridgeServer(
       sink = sinkFactory()
       activeSinks.add(sink)
       sink.open()
+      runCatching { socket.tcpNoDelay = true }
       socket.use { client ->
         val input = client.getInputStream()
         val buffer = ByteArray(PCM_PLAY_CHUNK_BYTES)

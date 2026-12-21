@@ -19,6 +19,9 @@ data class BridgeStatus(
   val controlPort: Int = BridgeProtocol.CONTROL_PORT,
   val playbackPort: Int = BridgeProtocol.AUDIO_PLAY_PORT,
   val micPort: Int = BridgeProtocol.AUDIO_MIC_PORT,
+  val videoActive: Boolean = false,
+  val videoError: String? = null,
+  val videoPort: Int = BridgeProtocol.VIDEO_DECODE_PORT,
 )
 
 /**
@@ -38,6 +41,8 @@ class BridgeRuntime(
     )
 
   private var audioServer: PcmBridgeServer? = null
+  private var videoServer: HardwareDecodeServer? = null
+  private var videoError: String? = null
   private val _status = MutableStateFlow(BridgeStatus())
   val status: StateFlow<BridgeStatus> = _status.asStateFlow()
 
@@ -65,6 +70,24 @@ class BridgeRuntime(
     } else if (!wantedAudio) {
       audioError = null
     }
+    if (videoServer?.isRunning != true) {
+      videoError =
+        try {
+          val server =
+            HardwareDecodeServer(
+              port = BridgeProtocol.VIDEO_DECODE_PORT,
+              tokenProvider = tokenProvider,
+            )
+          server.start()
+          videoServer = server
+          null
+        } catch (error: Exception) {
+          videoServer = null
+          error.message ?: "video decode bridge bind failed"
+        }
+    } else {
+      videoError = null
+    }
     _status.value =
       BridgeStatus(
         controlActive = controlServer.isRunning,
@@ -74,6 +97,9 @@ class BridgeRuntime(
         controlPort = if (controlServer.boundPort > 0) controlServer.boundPort else BridgeProtocol.CONTROL_PORT,
         playbackPort = audioServer?.boundPlaybackPort?.takeIf { it > 0 } ?: BridgeProtocol.AUDIO_PLAY_PORT,
         micPort = audioServer?.boundMicPort?.takeIf { it > 0 } ?: BridgeProtocol.AUDIO_MIC_PORT,
+        videoActive = videoServer?.isRunning == true,
+        videoError = videoError,
+        videoPort = videoServer?.boundPort?.takeIf { it > 0 } ?: BridgeProtocol.VIDEO_DECODE_PORT,
       )
   }
 
@@ -97,6 +123,9 @@ class BridgeRuntime(
   @Synchronized
   fun stop() {
     stopAudioLocked()
+    videoServer?.let { server -> runCatching { server.stop() } }
+    videoServer = null
+    videoError = null
     controlServer.stop()
     _status.value = BridgeStatus()
   }

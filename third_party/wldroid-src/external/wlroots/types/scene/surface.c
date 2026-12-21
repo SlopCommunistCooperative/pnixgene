@@ -8,6 +8,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
+#include <wlr/util/log.h>
 #include <wlr/util/transform.h>
 #include "types/wlr_scene.h"
 
@@ -234,6 +235,24 @@ static void handle_scene_surface_surface_commit(
 	if (!wl_list_empty(&surface->surface->current.frame_callback_list) &&
 			surface->buffer->primary_output != NULL && enabled) {
 		wlr_output_schedule_frame(surface->buffer->primary_output->output);
+	}
+	static int commit_count = 0;
+	static struct timespec last_commit_log;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (last_commit_log.tv_sec == 0) {
+		last_commit_log = now;
+	}
+	int commits = ++commit_count;
+	long elapsed_ms = (now.tv_sec - last_commit_log.tv_sec) * 1000L +
+		(now.tv_nsec - last_commit_log.tv_nsec) / 1000000L;
+	if (elapsed_ms >= 1000) {
+		wlr_log(WLR_INFO, "scene surface commits: ~%d/s (#%d total) callbacks_pending=%d primary_output=%p enabled=%d",
+			commits * 1000 / (int)elapsed_ms, commit_count,
+			!wl_list_empty(&surface->surface->current.frame_callback_list),
+			(void *)surface->buffer->primary_output, enabled);
+		commit_count = 0;
+		last_commit_log = now;
 	}
 }
 

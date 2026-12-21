@@ -411,15 +411,10 @@ int wl_proxy_add_listener(void *proxy, void **implementation, void *data)
     if (pfn_get_class && proxy) {
         const char *cls = pfn_get_class(proxy);
         if (cls) {
-            /* Log every intercepted listener registration for debugging */
-            {
-                static const char prefix[] = "[drm-shim] wl_proxy_add_listener: class=";
-                ssize_t __attribute__((unused)) r;
-                r = write(STDERR_FILENO, prefix, sizeof(prefix) - 1);
-                size_t len = 0;
-                while (cls[len]) len++;
-                r = write(STDERR_FILENO, cls, len);
-                r = write(STDERR_FILENO, "\n", 1);
+            /* This runs for every wl_callback/wl_surface listener registration
+             * (including every frame callback); never log it in production. */
+            if (drm_shim_log_enabled()) {
+                DRM_SHIM_LOGF("wl_proxy_add_listener: class=%s", cls);
             }
 
             if (strcmp(cls, "wl_surface") == 0) {

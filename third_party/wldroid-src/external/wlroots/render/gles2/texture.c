@@ -4,6 +4,7 @@
 #include <GLES2/gl2ext.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <time.h>
 #include <wayland-server-protocol.h>
 #include <wayland-util.h>
 #include <wlr/render/egl.h>
@@ -421,14 +422,28 @@ struct wlr_texture *gles2_texture_from_buffer(struct wlr_renderer *wlr_renderer,
 		if (tex != NULL) {
 			return tex;
 		}
-		wlr_log(WLR_INFO,
-			"dmabuf EGLImage import failed, trying CPU upload fallback");
+		static int fallback_logged = 0;
+		if (fallback_logged++ < 3) {
+			wlr_log(WLR_INFO,
+				"dmabuf EGLImage import failed, using synchronized CPU upload fallback");
+		}
 		// Fall through to begin_data_ptr_access path below
 	}
 	if (wlr_buffer_begin_data_ptr_access(buffer,
 			WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
+		struct timespec ts_start, ts_end;
+		clock_gettime(CLOCK_MONOTONIC, &ts_start);
 		struct wlr_texture *tex = gles2_texture_from_pixels(wlr_renderer,
 			format, stride, buffer->width, buffer->height, data);
+		clock_gettime(CLOCK_MONOTONIC, &ts_end);
+		double upload_ms = (double)(ts_end.tv_sec - ts_start.tv_sec) * 1000.0 +
+			(double)(ts_end.tv_nsec - ts_start.tv_nsec) / 1e6;
+		static int upload_count = 0;
+		int n = __atomic_add_fetch(&upload_count, 1, __ATOMIC_RELAXED);
+		if (n <= 5 || n % 120 == 0) {
+			wlr_log(WLR_INFO, "dmabuf CPU texture upload #%d: %.2fms (texture=%p)",
+				n, upload_ms, (void *)tex);
+		}
 		wlr_buffer_end_data_ptr_access(buffer);
 		return tex;
 	} else {

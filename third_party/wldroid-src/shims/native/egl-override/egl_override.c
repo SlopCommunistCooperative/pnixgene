@@ -1118,6 +1118,203 @@ static void egl_wrapper_init(void) {
  * EGL Interceptors
  * ======================================================================== */
 
+static void *resolve_egl_symbol(const char *name) {
+    void *symbol = NULL;
+    if (real_getProcAddress)
+        symbol = (void *)real_getProcAddress(name);
+    if (!symbol && real_egl)
+        symbol = dlsym(real_egl, name);
+    return symbol;
+}
+
+/* libepoxy probes libEGL.so.1 with dlsym() for core entry points before using
+ * any EGL API (epoxy_has_egl() looks up eglGetCurrentDisplay). Forward the
+ * complete core surface so GTK4/GDK recognizes EGL when this wrapper is first
+ * on LD_LIBRARY_PATH. */
+EGLDisplay eglGetCurrentDisplay(void) {
+    typedef EGLDisplay (*Fn)(void);
+    Fn fn = (Fn)resolve_egl_symbol("eglGetCurrentDisplay");
+    return fn ? fn() : EGL_NO_DISPLAY;
+}
+
+void *eglGetCurrentContext(void) {
+    typedef void *(*Fn)(void);
+    Fn fn = (Fn)resolve_egl_symbol("eglGetCurrentContext");
+    return fn ? fn() : NULL;
+}
+
+EGLSurface eglGetCurrentSurface(EGLint readdraw) {
+    typedef EGLSurface (*Fn)(EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglGetCurrentSurface");
+    return fn ? fn(readdraw) : EGL_NO_SURFACE;
+}
+
+EGLBoolean eglBindAPI(EGLenum api) {
+    typedef EGLBoolean (*Fn)(EGLenum);
+    Fn fn = (Fn)resolve_egl_symbol("eglBindAPI");
+    return fn ? fn(api) : EGL_FALSE;
+}
+
+EGLenum eglQueryAPI(void) {
+    typedef EGLenum (*Fn)(void);
+    Fn fn = (Fn)resolve_egl_symbol("eglQueryAPI");
+    return fn ? fn() : 0;
+}
+
+EGLBoolean eglBindTexImage(EGLDisplay dpy, EGLSurface surface, EGLint buffer) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLSurface, EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglBindTexImage");
+    return fn ? fn(dpy, surface, buffer) : EGL_FALSE;
+}
+
+EGLBoolean eglReleaseTexImage(EGLDisplay dpy, EGLSurface surface, EGLint buffer) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLSurface, EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglReleaseTexImage");
+    return fn ? fn(dpy, surface, buffer) : EGL_FALSE;
+}
+
+EGLBoolean eglSurfaceAttrib(EGLDisplay dpy, EGLSurface surface, EGLint attribute, EGLint value) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLSurface, EGLint, EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglSurfaceAttrib");
+    return fn ? fn(dpy, surface, attribute, value) : EGL_FALSE;
+}
+
+EGLBoolean eglSwapInterval(EGLDisplay dpy, EGLint interval) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglSwapInterval");
+    return fn ? fn(dpy, interval) : EGL_FALSE;
+}
+
+EGLBoolean eglTerminate(EGLDisplay dpy) {
+    typedef EGLBoolean (*Fn)(EGLDisplay);
+    Fn fn = (Fn)resolve_egl_symbol("eglTerminate");
+    return fn ? fn(dpy) : EGL_FALSE;
+}
+
+EGLBoolean eglReleaseThread(void) {
+    typedef EGLBoolean (*Fn)(void);
+    Fn fn = (Fn)resolve_egl_symbol("eglReleaseThread");
+    return fn ? fn() : EGL_FALSE;
+}
+
+EGLBoolean eglWaitClient(void) {
+    typedef EGLBoolean (*Fn)(void);
+    Fn fn = (Fn)resolve_egl_symbol("eglWaitClient");
+    return fn ? fn() : EGL_FALSE;
+}
+
+EGLBoolean eglWaitGL(void) {
+    typedef EGLBoolean (*Fn)(void);
+    Fn fn = (Fn)resolve_egl_symbol("eglWaitGL");
+    return fn ? fn() : EGL_FALSE;
+}
+
+EGLBoolean eglWaitNative(EGLint engine) {
+    typedef EGLBoolean (*Fn)(EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglWaitNative");
+    return fn ? fn(engine) : EGL_FALSE;
+}
+
+EGLBoolean eglGetConfigs(EGLDisplay dpy, EGLConfig *configs, EGLint config_size, EGLint *num_config) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLConfig *, EGLint, EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglGetConfigs");
+    return fn ? fn(dpy, configs, config_size, num_config) : EGL_FALSE;
+}
+
+EGLSurface eglCreatePbufferSurface(EGLDisplay dpy, EGLConfig config, const EGLint *attrib_list) {
+    typedef EGLSurface (*Fn)(EGLDisplay, EGLConfig, const EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglCreatePbufferSurface");
+    return fn ? fn(dpy, config, attrib_list) : EGL_NO_SURFACE;
+}
+
+EGLSurface eglCreatePixmapSurface(EGLDisplay dpy, EGLConfig config, void *pixmap, const EGLint *attrib_list) {
+    typedef EGLSurface (*Fn)(EGLDisplay, EGLConfig, void *, const EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglCreatePixmapSurface");
+    return fn ? fn(dpy, config, pixmap, attrib_list) : EGL_NO_SURFACE;
+}
+
+EGLBoolean eglCopyBuffers(EGLDisplay dpy, EGLSurface surface, void *native_pixmap) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLSurface, void *);
+    Fn fn = (Fn)resolve_egl_symbol("eglCopyBuffers");
+    return fn ? fn(dpy, surface, native_pixmap) : EGL_FALSE;
+}
+
+EGLBoolean eglDestroyContext(EGLDisplay dpy, void *ctx) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, void *);
+    Fn fn = (Fn)resolve_egl_symbol("eglDestroyContext");
+    return fn ? fn(dpy, ctx) : EGL_FALSE;
+}
+
+EGLBoolean eglQueryContext(EGLDisplay dpy, void *ctx, EGLint attribute, EGLint *value) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, void *, EGLint, EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglQueryContext");
+    return fn ? fn(dpy, ctx, attribute, value) : EGL_FALSE;
+}
+
+void *eglCreateImageKHR(EGLDisplay dpy, void *ctx, EGLenum target, void *buffer, const EGLint *attrib_list) {
+    typedef void *(*Fn)(EGLDisplay, void *, EGLenum, void *, const EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglCreateImageKHR");
+    return fn ? fn(dpy, ctx, target, buffer, attrib_list) : NULL;
+}
+
+EGLBoolean eglDestroyImageKHR(EGLDisplay dpy, void *image) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, void *);
+    Fn fn = (Fn)resolve_egl_symbol("eglDestroyImageKHR");
+    return fn ? fn(dpy, image) : EGL_FALSE;
+}
+
+EGLBoolean eglSwapBuffersWithDamageEXT(EGLDisplay dpy, EGLSurface surface, const EGLint *rects, EGLint n_rects) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLSurface, const EGLint *, EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglSwapBuffersWithDamageEXT");
+    return fn ? fn(dpy, surface, rects, n_rects) : EGL_FALSE;
+}
+
+EGLBoolean eglSwapBuffersWithDamageKHR(EGLDisplay dpy, EGLSurface surface, const EGLint *rects, EGLint n_rects) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLSurface, const EGLint *, EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglSwapBuffersWithDamageKHR");
+    return fn ? fn(dpy, surface, rects, n_rects) : EGL_FALSE;
+}
+
+const char *eglQueryDeviceStringEXT(void *device, EGLint name) {
+    typedef const char *(*Fn)(void *, EGLint);
+    Fn fn = (Fn)resolve_egl_symbol("eglQueryDeviceStringEXT");
+    return fn ? fn(device, name) : NULL;
+}
+
+EGLBoolean eglQueryDisplayAttribEXT(EGLDisplay dpy, EGLint attribute, EGLAttrib *value) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLint, EGLAttrib *);
+    Fn fn = (Fn)resolve_egl_symbol("eglQueryDisplayAttribEXT");
+    return fn ? fn(dpy, attribute, value) : EGL_FALSE;
+}
+
+EGLBoolean eglQueryDmaBufFormatsEXT(EGLDisplay dpy, EGLint max_formats, EGLint *formats, EGLint *num_formats) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLint, EGLint *, EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglQueryDmaBufFormatsEXT");
+    return fn ? fn(dpy, max_formats, formats, num_formats) : EGL_FALSE;
+}
+
+EGLBoolean eglQueryDmaBufModifiersEXT(EGLDisplay dpy, EGLint format, EGLint max_modifiers,
+                                      unsigned long long *modifiers, EGLBoolean *external_only,
+                                      EGLint *num_modifiers) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, EGLint, EGLint, unsigned long long *, EGLBoolean *, EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglQueryDmaBufModifiersEXT");
+    return fn ? fn(dpy, format, max_modifiers, modifiers, external_only, num_modifiers) : EGL_FALSE;
+}
+
+EGLBoolean eglExportDMABUFImageQueryMESA(EGLDisplay dpy, void *image, EGLint *fourcc,
+                                         EGLint *num_planes, unsigned long long *modifiers) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, void *, EGLint *, EGLint *, unsigned long long *);
+    Fn fn = (Fn)resolve_egl_symbol("eglExportDMABUFImageQueryMESA");
+    return fn ? fn(dpy, image, fourcc, num_planes, modifiers) : EGL_FALSE;
+}
+
+EGLBoolean eglExportDMABUFImageMESA(EGLDisplay dpy, void *image, EGLint *fds,
+                                    EGLint *strides, EGLint *offsets) {
+    typedef EGLBoolean (*Fn)(EGLDisplay, void *, EGLint *, EGLint *, EGLint *);
+    Fn fn = (Fn)resolve_egl_symbol("eglExportDMABUFImageMESA");
+    return fn ? fn(dpy, image, fds, strides, offsets) : EGL_FALSE;
+}
+
 EGLBoolean eglChooseConfig(EGLDisplay dpy, const EGLint *attrib_list,
                            EGLConfig *configs, EGLint config_size, EGLint *num_config) {
     if (!real_eglChooseConfig) return EGL_FALSE;
@@ -1238,10 +1435,10 @@ EGLBoolean eglQuerySurface(EGLDisplay dpy, EGLSurface surface, EGLint attribute,
 EGLSurface eglCreateWindowSurface(EGLDisplay dpy, EGLConfig config,
                                    EGLNativeWindowType win, const EGLint *attrib_list) {
     if (gpu_mode) {
-        /* GPU mode: pass through to real Mesa, but create xdg_toplevel for touch redirect */
-        init_wayland_connection();
-        create_touch_redirect_toplevel();
-        LOG("[egl-wrapper] eglCreateWindowSurface: GBM passthrough\n");
+        /* GPU mode: pass through to real Mesa. Creating an extra "touch redirect"
+         * xdg_toplevel here produced a second, blank (untitled) window that the
+         * compositor activated instead of the real application window. */
+        LOG("[egl-wrapper] eglCreateWindowSurface: GPU passthrough\n");
         if (!real_eglCreateWindowSurface)
             real_eglCreateWindowSurface = (pfn_eglCreateWindowSurface)real_getProcAddress("eglCreateWindowSurface");
         if (!real_eglCreateWindowSurface) return EGL_NO_SURFACE;
@@ -1268,10 +1465,7 @@ EGLSurface eglCreateWindowSurface(EGLDisplay dpy, EGLConfig config,
 EGLSurface eglCreatePlatformWindowSurface(EGLDisplay dpy, EGLConfig config,
                                            void *native_window, const EGLAttrib *attrib_list) {
     if (gpu_mode) {
-        /* GPU mode: pass through to real Mesa, but create xdg_toplevel for touch redirect */
-        init_wayland_connection();
-        create_touch_redirect_toplevel();
-        LOG("[egl-wrapper] eglCreatePlatformWindowSurface: GBM passthrough\n");
+        LOG("[egl-wrapper] eglCreatePlatformWindowSurface: GPU passthrough\n");
         if (!real_eglCreatePlatformWindowSurface)
             real_eglCreatePlatformWindowSurface = (pfn_eglCreatePlatformWindowSurface)real_getProcAddress("eglCreatePlatformWindowSurface");
         if (!real_eglCreatePlatformWindowSurface) return EGL_NO_SURFACE;
@@ -1298,10 +1492,7 @@ EGLSurface eglCreatePlatformWindowSurface(EGLDisplay dpy, EGLConfig config,
 EGLSurface eglCreatePlatformWindowSurfaceEXT(EGLDisplay dpy, EGLConfig config,
                                               void *native_window, const EGLint *attrib_list) {
     if (gpu_mode) {
-        /* GPU mode: pass through to real Mesa, but create xdg_toplevel for touch redirect */
-        init_wayland_connection();
-        create_touch_redirect_toplevel();
-        LOG("[egl-wrapper] eglCreatePlatformWindowSurfaceEXT: GBM passthrough\n");
+        LOG("[egl-wrapper] eglCreatePlatformWindowSurfaceEXT: GPU passthrough\n");
         if (!real_eglCreatePlatformWindowSurfaceEXT)
             real_eglCreatePlatformWindowSurfaceEXT = (pfn_eglCreatePlatformWindowSurfaceEXT)real_getProcAddress("eglCreatePlatformWindowSurfaceEXT");
         if (!real_eglCreatePlatformWindowSurfaceEXT) return EGL_NO_SURFACE;
@@ -1782,6 +1973,42 @@ const char *eglQueryString(EGLDisplay dpy, EGLint name) {
 EGLFuncPtr eglGetProcAddress(const char *procname) {
     if (!real_getProcAddress) return NULL;
     if (procname) {
+        if (strcmp(procname, "eglGetCurrentDisplay") == 0)
+            return (EGLFuncPtr)eglGetCurrentDisplay;
+        if (strcmp(procname, "eglGetCurrentContext") == 0)
+            return (EGLFuncPtr)eglGetCurrentContext;
+        if (strcmp(procname, "eglGetCurrentSurface") == 0)
+            return (EGLFuncPtr)eglGetCurrentSurface;
+        if (strcmp(procname, "eglBindAPI") == 0)
+            return (EGLFuncPtr)eglBindAPI;
+        if (strcmp(procname, "eglQueryAPI") == 0)
+            return (EGLFuncPtr)eglQueryAPI;
+        if (strcmp(procname, "eglBindTexImage") == 0)
+            return (EGLFuncPtr)eglBindTexImage;
+        if (strcmp(procname, "eglReleaseTexImage") == 0)
+            return (EGLFuncPtr)eglReleaseTexImage;
+        if (strcmp(procname, "eglSurfaceAttrib") == 0)
+            return (EGLFuncPtr)eglSurfaceAttrib;
+        if (strcmp(procname, "eglSwapInterval") == 0)
+            return (EGLFuncPtr)eglSwapInterval;
+        if (strcmp(procname, "eglTerminate") == 0)
+            return (EGLFuncPtr)eglTerminate;
+        if (strcmp(procname, "eglReleaseThread") == 0)
+            return (EGLFuncPtr)eglReleaseThread;
+        if (strcmp(procname, "eglWaitClient") == 0)
+            return (EGLFuncPtr)eglWaitClient;
+        if (strcmp(procname, "eglWaitGL") == 0)
+            return (EGLFuncPtr)eglWaitGL;
+        if (strcmp(procname, "eglWaitNative") == 0)
+            return (EGLFuncPtr)eglWaitNative;
+        if (strcmp(procname, "eglGetConfigs") == 0)
+            return (EGLFuncPtr)eglGetConfigs;
+        if (strcmp(procname, "eglCreatePbufferSurface") == 0)
+            return (EGLFuncPtr)eglCreatePbufferSurface;
+        if (strcmp(procname, "eglCreatePixmapSurface") == 0)
+            return (EGLFuncPtr)eglCreatePixmapSurface;
+        if (strcmp(procname, "eglCopyBuffers") == 0)
+            return (EGLFuncPtr)eglCopyBuffers;
         if (strcmp(procname, "eglGetPlatformDisplay") == 0)
             return (EGLFuncPtr)eglGetPlatformDisplay;
         if (strcmp(procname, "eglGetPlatformDisplayEXT") == 0)

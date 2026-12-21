@@ -1,6 +1,7 @@
 package io.indusy55.pnixgene.app
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.indusy55.pnixgene.PnixgeneApp
@@ -16,6 +17,7 @@ import io.indusy55.pnixgene.core.session.GuestAudioSession
 import io.indusy55.pnixgene.runtime.StartOutcome
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +57,9 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
   val state: StateFlow<WorkbenchUiState> = _state.asStateFlow()
 
   private var catalogJob: Job? = null
-  private var activeProcess: Process? = null
+  private var gpuJob: Job? = null
+  @Volatile private var activeProcess: Process? = null
+  @Volatile private var activeGpu: GuestGpuLaunch? = null
   @Volatile private var processGeneration = 0L
 
   /**
@@ -207,75 +211,132 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
         exitCode = null,
       )
     }
-    val guestEnv =
-      ProotCommandBuilder.guestEnvironment(
-        endpoint = endpoint,
-        extra = mapOf("PNIX_DESKTOP_ID" to entry.id, "PNIX_DESKTOP_NAME" to entry.name),
-      )
     val rootfsPath = _state.value.rootfsPath ?: graph.loadEnvironment(envId)?.rootfsPath ?: ""
-    if (rootfsPath.isNotBlank()) {
-      runCatching {
-        RootfsBootstrap(File(rootfsPath), BootstrapConfig(bridgeToken = graph.bridgeToken)).applyBridge()
-      }
-    }
-    val (launchArgv, launchEnv) =
-      GuestAudioSession.wrap(
-        rootfsPath = rootfsPath,
-        argv = planned.argv,
-        guestEnv = guestEnv,
-        enabled = graph.settingsStore.audioEnabled.value,
-      )
-    val outcome =
-      graph.runtime.startProcess(
-        envId = envId,
-        rootfsPath = rootfsPath,
-        argv = launchArgv,
-        workDir = planned.workDir,
-        guestEnv = launchEnv,
-        endpoint = endpoint,
-        onLine = { line ->
-          if (processGeneration == generation) {
-            _state.update { state ->
-              state.copy(logs = (state.logs + line).takeLast(MAX_LOGS))
+    gpuJob =
+      viewModelScope.launch {
+        var gpu: GuestGpuLaunch? = null
+        try {
+          gpu =
+            withContext(Dispatchers.IO) {
+              if (rootfsPath.isNotBlank()) {
+                runCatching {
+                    val bootstrap =
+                      RootfsBootstrap(File(rootfsPath), BootstrapConfig(bridgeToken = graph.bridgeToken))
+                    bootstrap.applyBridge()
+                    bootstrap.applyNetwork()
+                  }
+                  .onFailure { error ->
+                    appendLog(generation, "[bootstrap] ${error.message ?: error.javaClass.simpleName}")
+                  }
+              }
+              graph.guestGpu.prepareLaunch(envId, rootfsPath, endpoint) { line ->
+                appendLog(generation, line)
+              }
             }
+          if (processGeneration != generation) {
+            gpu.close()
+            return@launch
           }
-        },
-        onExit = { code ->
-          if (processGeneration == generation) {
-            activeProcess = null
-            _state.update { state ->
-              if (state.activeDesktopId == entry.id) {
-                state.copy(launching = false, exitCode = code)
-              } else {
-                state
+          activeGpu = gpu
+          val guestEnv =
+            ProotCommandBuilder.guestEnvironment(
+              endpoint = endpoint,
+              extra = mapOf("PNIX_DESKTOP_ID" to entry.id, "PNIX_DESKTOP_NAME" to entry.name),
+            ) + gpu.guestEnv
+          val (launchArgv, launchEnv) =
+            GuestAudioSession.wrap(
+              rootfsPath = rootfsPath,
+              argv = gpu.wrapArgv(planned.argv),
+              guestEnv = guestEnv,
+              enabled = graph.settingsStore.audioEnabled.value,
+            )
+          val outcome =
+            graph.runtime.startProcess(
+              envId = envId,
+              rootfsPath = rootfsPath,
+              argv = launchArgv,
+              workDir = planned.workDir,
+              guestEnv = launchEnv,
+              endpoint = endpoint,
+              extraBinds = gpu.extraBinds,
+              tmpDirOverride = gpu.tmpDir,
+              onLine = { line -> appendLog(generation, line) },
+              onExit = { code ->
+                if (processGeneration == generation) {
+                  activeProcess = null
+                  activeGpu?.let { launch -> runCatching { launch.close() } }
+                  activeGpu = null
+                  _state.update { state ->
+                    if (state.activeDesktopId == entry.id) {
+                      state.copy(launching = false, exitCode = code)
+                    } else {
+                      state
+                    }
+                  }
+                }
+              },
+            )
+          when (outcome) {
+            is StartOutcome.Started -> {
+              activeProcess = outcome.process
+              _state.update {
+                if (it.activeDesktopId == entry.id) it.copy(launching = false, error = null) else it
+              }
+              if (_state.value.pendingDesktopId != null) launchPendingIfReady()
+            }
+            is StartOutcome.Failed -> {
+              runCatching { gpu.close() }
+              if (activeGpu === gpu) activeGpu = null
+              _state.update {
+                if (it.activeDesktopId == entry.id) {
+                  it.copy(launching = false, activeDesktopId = null, activeAppName = null, error = outcome.error)
+                } else {
+                  it
+                }
               }
             }
           }
-        },
-      )
-    when (outcome) {
-      is StartOutcome.Started -> {
-        activeProcess = outcome.process
-        _state.update {
-          if (it.activeDesktopId == entry.id) it.copy(launching = false, error = null) else it
-        }
-      }
-      is StartOutcome.Failed -> {
-        _state.update {
-          if (it.activeDesktopId == entry.id) {
-            it.copy(launching = false, activeDesktopId = null, activeAppName = null, error = outcome.error)
-          } else {
-            it
+        } catch (cancelled: CancellationException) {
+          runCatching { gpu?.close() }
+          throw cancelled
+        } catch (error: Exception) {
+          runCatching { gpu?.close() }
+          if (activeGpu === gpu) activeGpu = null
+          if (processGeneration == generation) {
+            _state.update {
+              if (it.activeDesktopId == entry.id) {
+                it.copy(
+                  launching = false,
+                  activeDesktopId = null,
+                  activeAppName = null,
+                  error = LaunchError(LaunchErrorCode.PROCESS_START_FAILED, error.message),
+                )
+              } else {
+                it
+              }
+            }
           }
         }
+      }
+  }
+
+  private fun appendLog(generation: Long, line: String) {
+    if (processGeneration == generation) {
+      Log.i("PnixGuest", line.take(800))
+      _state.update { state ->
+        state.copy(logs = (state.logs + line).takeLast(MAX_LOGS))
       }
     }
   }
 
   private fun stopActiveProcessLocked() {
     processGeneration++
+    gpuJob?.cancel()
+    gpuJob = null
     activeProcess?.let { process -> runCatching { process.destroy() } }
     activeProcess = null
+    activeGpu?.let { gpu -> runCatching { gpu.close() } }
+    activeGpu = null
   }
 
   private companion object {

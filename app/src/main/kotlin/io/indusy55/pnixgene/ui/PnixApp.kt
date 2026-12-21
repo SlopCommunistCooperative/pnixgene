@@ -106,6 +106,8 @@ fun PnixgeneApp(vm: MainViewModel) {
   val audioEnabled by vm.audioEnabled.collectAsStateWithLifecycle()
   val displayResolution by vm.displayResolution.collectAsStateWithLifecycle()
   val displayScale by vm.displayScale.collectAsStateWithLifecycle()
+  val gpuMode by vm.gpuMode.collectAsStateWithLifecycle()
+  val hardwareDecodeEnabled by vm.hardwareDecodeEnabled.collectAsStateWithLifecycle()
   val bridgeStatus by vm.bridgeStatus.collectAsStateWithLifecycle()
   val catalog by vm.catalogState.collectAsStateWithLifecycle()
   val healthReports by vm.healthReports.collectAsStateWithLifecycle()
@@ -353,8 +355,12 @@ fun PnixgeneApp(vm: MainViewModel) {
         micGranted = micGranted,
         notificationsGranted = notificationsGranted,
         waylandAvailable = remember { WaylandNative.isAvailable() },
+        gpuMode = gpuMode,
+        hardwareDecodeEnabled = hardwareDecodeEnabled,
         onSetLaunchMode = vm::setLaunchMode,
         onSetAudioEnabled = vm::setAudioBridgeEnabled,
+        onSetGpuMode = vm::setGpuMode,
+        onSetHardwareDecodeEnabled = vm::setHardwareDecodeEnabled,
         onRequestMic = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
         onRequestNotifications = {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

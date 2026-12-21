@@ -34,6 +34,13 @@ class AppGraph(val app: PnixgeneApp) {
     )
   val catalog = DesktopEntryCatalog()
   val runtime = PnixRuntime(app)
+  val guestGpu =
+    GuestGpuManager(
+      context = app,
+      runtime = runtime,
+      requestedMode = { settingsStore.gpuMode.value },
+      requestedHardwareDecode = { settingsStore.hardwareDecodeEnabled.value },
+    )
   val terminalManager = TerminalSessionManager(app, runtime)
   val waylandBridge = WaylandBridgeFactory(app, runtime)
   val shortcutManager = DesktopShortcutManager(app)

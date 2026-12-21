@@ -38,6 +38,9 @@ android {
   packaging {
     // PRoot binaries are shipped as jniLibs executables and must be extracted to nativeLibraryDir.
     jniLibs.useLegacyPackaging = true
+    // WLDroid 0.0.5's prebuilt virgl_test_server lacks ENABLE_GBM/EGL; Pnixgene ships its own
+    // rebuild from third_party/virglrenderer as libpnix-virgl-server.so instead.
+    jniLibs.excludes += "**/libvirgl-test-server.so"
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -87,8 +90,10 @@ dependencies {
   implementation(libs.commons.compress)
   implementation(libs.xz)
 
-  // Native Wayland compositor bridge (WLDroid, local Maven repo in third_party/)
+  // Native Wayland compositor, VirGL server and guest GPU shims (local Maven repo in third_party/)
   implementation(libs.wldroid.compositor)
+  implementation(libs.wldroid.virgl) { isTransitive = false }
+  implementation(libs.wldroid.shims) { isTransitive = false }
 
   // Local tests
   testImplementation(libs.junit)

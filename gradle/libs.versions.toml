@@ -16,7 +16,9 @@ nav3Core = "1.0.1"
 lifecycleViewmodelNav3 = "2.10.0"
 commonsCompress = "1.28.0"
 xz = "1.13"
-wldroid = "0.0.5-pnix8"
+wldroid = "0.0.5-pnix10"
+wldroidModules = "0.0.5"
+wldroidShims = "0.0.5-pnix1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -46,6 +48,8 @@ androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecy
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
 wldroid-compositor = { module = "nu.shel.wldroid:wldroid-compositor", version.ref = "wldroid" }
+wldroid-virgl = { module = "nu.shel.wldroid:wldroid-virgl", version.ref = "wldroidModules" }
+wldroid-shims = { module = "nu.shel.wldroid:wldroid-shims", version.ref = "wldroidShims" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

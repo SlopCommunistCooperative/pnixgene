@@ -9,8 +9,14 @@
 #define ANDROID_OUTPUT_H
 
 #include <android/native_window.h>
+#include <pthread.h>
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_output.h>
+
+struct wlr_buffer;
+struct android_pending_release;
+struct android_fence_wait;
+struct android_present_ref;
 
 /* Forward declaration — full definition in android_backend.h */
 struct android_backend;
@@ -30,6 +36,19 @@ struct android_output {
     int frame_delay_ms;              /* fallback timer interval */
     bool vsync_driven;               /* Android Choreographer drives frames */
     int64_t last_vsync_ns;
+
+    /*
+     * Zero-copy AHB presentation synchronization.  A presented buffer must
+     * stay locked until SurfaceFlinger releases it; otherwise wlroots' output
+     * swapchain reuses the AHB while it is still being scanned out, which
+     * shows up as tearing at high frame rates.
+     */
+    int release_event_fd;
+    struct wl_event_source *release_event_source;
+    pthread_mutex_t release_lock;
+    struct android_pending_release *pending_releases;
+    struct wl_list fence_waits;
+    struct android_present_ref *last_ahb_ref;
 };
 
 /**
@@ -65,6 +84,13 @@ void android_output_attach_window(struct android_output *output,
  */
 void android_output_on_vsync(struct android_output *output,
                              int64_t frame_time_nanos);
+
+/**
+ * Force one synchronous compositor frame on this output even if no backend frame
+ * event is pending (for example after Choreographer was suspended in background).
+ * Must be called on the compositor event-loop thread.
+ */
+void android_output_force_frame(struct android_output *output);
 
 /** Update fallback timer interval (mHz) so it matches the active display. */
 void android_output_set_refresh_rate(struct android_output *output,

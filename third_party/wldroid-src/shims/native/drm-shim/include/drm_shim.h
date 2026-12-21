@@ -11,6 +11,19 @@
 #include <unistd.h>  /* write, STDERR_FILENO, ssize_t, size_t */
 #include <stdarg.h>  /* va_list, va_start, va_end */
 #include <stdio.h>   /* vsnprintf */
+#include <stdlib.h>  /* getenv */
+
+/* Logging is strictly opt-in: drm-shim runs inside every GPU guest process
+ * and write() to stderr goes through proot and the Android log pump. Logging
+ * per Wayland callback or per ioctl made ordinary apps several times slower. */
+static inline int drm_shim_log_enabled(void) {
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *v = getenv("WLDROID_DEBUG");
+        enabled = (v != NULL && v[0] != '\0' && v[0] != '0') ? 1 : 0;
+    }
+    return enabled;
+}
 
 /* Driver identity — must be "virtio_gpu" so Mesa loads virtio_gpu_dri.so
  * and selects the virgl DRM winsys path. */
@@ -38,6 +51,8 @@
  * Only accepts a plain string (no printf format args). */
 static inline void drm_shim_log_msg(const char *msg)
 {
+    if (!drm_shim_log_enabled())
+        return;
     if (msg) {
         static const char prefix[] = "[drm-shim] ";
         ssize_t __attribute__((unused)) r;
@@ -48,12 +63,14 @@ static inline void drm_shim_log_msg(const char *msg)
         r = write(STDERR_FILENO, "\n", 1);
     }
 }
-#define DRM_SHIM_LOG(msg) drm_shim_log_msg(msg)
+#define DRM_SHIM_LOG(msg) do { if (drm_shim_log_enabled()) drm_shim_log_msg(msg); } while (0)
 
 /* Formatted logging — uses vsnprintf + write() to avoid glibc symbol issues. */
 static inline void drm_shim_log_fmt(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static inline void drm_shim_log_fmt(const char *fmt, ...)
 {
+    if (!drm_shim_log_enabled())
+        return;
     char buf[256];
     static const char prefix[] = "[drm-shim] ";
     ssize_t __attribute__((unused)) r;
@@ -66,7 +83,7 @@ static inline void drm_shim_log_fmt(const char *fmt, ...)
         r = write(STDERR_FILENO, buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
     r = write(STDERR_FILENO, "\n", 1);
 }
-#define DRM_SHIM_LOGF(fmt, ...) drm_shim_log_fmt(fmt, ##__VA_ARGS__)
+#define DRM_SHIM_LOGF(fmt, ...) do { if (drm_shim_log_enabled()) drm_shim_log_fmt(fmt, ##__VA_ARGS__); } while (0)
 
 #ifdef NDEBUG
 #define DRM_SHIM_DEBUG(msg)

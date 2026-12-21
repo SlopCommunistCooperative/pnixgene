@@ -1,13 +1,44 @@
 package io.indusy55.pnixgene.core.session
 
+import io.indusy55.pnixgene.core.environment.BootstrapConfig
+import io.indusy55.pnixgene.core.environment.RootfsBootstrap
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GuestAudioSessionTest {
+  @Test
+  fun bridgeScriptsRaiseLatencyToAbsorbProotSchedulingJitter() {
+    val rootfs = Files.createTempDirectory("pnix-audio-latency").toFile()
+    try {
+      RootfsBootstrap(
+        rootfsDir = rootfs,
+        config = BootstrapConfig(bridgeToken = "0123456789abcdef0123456789abcdef"),
+      ).applyBridge()
+
+      val session = File(rootfs, "usr/local/bin/pnix-audio-session").readText()
+      assertTrue("Default app latency must stay well above null-sink starvation", session.contains("PULSE_LATENCY_MSEC:-300"))
+      assertTrue(session.contains("parec --device=pnix_output.monitor"))
+      assertTrue(session.contains("--latency-msec=200"))
+      assertTrue(session.contains("pacat --playback --device=pnix_input"))
+      assertTrue(session.contains("sink_name=pnix_output"))
+      assertTrue(session.contains("rate=48000 channels=2 format=s16le"))
+      assertFalse("Legacy 25/30 ms starvation values must not remain", session.contains("latency-msec=25"))
+      assertFalse(session.contains("PULSE_LATENCY_MSEC:-30"))
+
+      val legacy = File(rootfs, "usr/local/bin/pnix-audio-up").readText()
+      assertTrue(legacy.contains("--latency-msec=200"))
+      assertTrue(legacy.contains("rate=48000 channels=2 format=s16le"))
+      assertFalse(legacy.contains("--latency-msec=25"))
+      assertFalse(legacy.contains("--latency-msec=40"))
+    } finally {
+      rootfs.deleteRecursively()
+    }
+  }
   @Test
   fun wrapAddsSessionScriptAndLoopbackPortWhenInstalledAndEnabled() {
     val rootfs = Files.createTempDirectory("pnix-audio-rootfs").toFile()

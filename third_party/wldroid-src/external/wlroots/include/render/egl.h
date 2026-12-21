@@ -45,6 +45,11 @@ struct wlr_egl {
 	} procs;
 
 	bool has_modifiers;
+	/* True only when the EGL display really advertises
+	 * EGL_EXT_image_dma_buf_import. On Android WLDroid aliases that flag to
+	 * EGL_ANDROID_image_native_buffer so AHB registry imports are enabled;
+	 * raw foreign dmabufs still cannot be imported through that path. */
+	bool real_image_dma_buf_import;
 	struct wlr_drm_format_set dmabuf_texture_formats;
 	struct wlr_drm_format_set dmabuf_render_formats;
 };

@@ -6,6 +6,7 @@ import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.core.session.WindowSlots
 import kotlinx.coroutines.flow.MutableStateFlow
+import nu.shel.wldroid.virgl.GpuMode
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -33,6 +34,16 @@ class SettingsStore(private val prefs: SharedPreferences) {
     )
   val displayScale: StateFlow<DisplayScale> = _displayScale.asStateFlow()
 
+  private val _gpuMode =
+    MutableStateFlow(
+      runCatching { GpuMode.valueOf(prefs.getString(KEY_GPU_MODE, GpuMode.AUTO.name).orEmpty()) }
+        .getOrDefault(GpuMode.AUTO),
+    )
+  val gpuMode: StateFlow<GpuMode> = _gpuMode.asStateFlow()
+
+  private val _hardwareDecodeEnabled = MutableStateFlow(prefs.getBoolean(KEY_HARDWARE_DECODE, true))
+  val hardwareDecodeEnabled: StateFlow<Boolean> = _hardwareDecodeEnabled.asStateFlow()
+
   fun setLaunchMode(mode: LaunchMode) {
     prefs.edit().putString(KEY_LAUNCH_MODE, mode.name).apply()
     _launchMode.value = mode
@@ -53,10 +64,22 @@ class SettingsStore(private val prefs: SharedPreferences) {
     _displayScale.value = scale
   }
 
+  fun setGpuMode(mode: GpuMode) {
+    prefs.edit().putString(KEY_GPU_MODE, mode.name).apply()
+    _gpuMode.value = mode
+  }
+
+  fun setHardwareDecodeEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_HARDWARE_DECODE, enabled).apply()
+    _hardwareDecodeEnabled.value = enabled
+  }
+
   private companion object {
     const val KEY_LAUNCH_MODE = "launch_mode"
     const val KEY_AUDIO_ENABLED = "audio_bridge_enabled"
     const val KEY_DISPLAY_RESOLUTION = "display_resolution"
     const val KEY_DISPLAY_SCALE = "display_scale"
+    const val KEY_GPU_MODE = "gpu_mode"
+    const val KEY_HARDWARE_DECODE = "hardware_decode_enabled"
   }
 }

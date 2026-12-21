@@ -1,0 +1,130 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "nu.shel.wldroid",
+    "module": "wldroid-shims",
+    "version": "0.0.5-pnix1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-shims-0.0.5-pnix1.aar",
+          "url": "wldroid-shims-0.0.5-pnix1.aar",
+          "size": 63638,
+          "sha512": "67d6168781082bbeb6058224ed2c0b894ec7cd6b58fe3188b4dedbf80d4b8f7dabc70b6d2cc1da553cce9d398fe03bfe8d971c36964a3ddca24cb3bca63d278d",
+          "sha256": "f1684030258e969c6f9ac1b1f3d62b3ee821298a209db4aefea613b65b35fe13",
+          "sha1": "3bdd214b57b25b40b7522276c5047c4b7c46dce2",
+          "md5": "40cabb8d8912956182be97d8711544ec"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-shims-0.0.5-pnix1.aar",
+          "url": "wldroid-shims-0.0.5-pnix1.aar",
+          "size": 63638,
+          "sha512": "67d6168781082bbeb6058224ed2c0b894ec7cd6b58fe3188b4dedbf80d4b8f7dabc70b6d2cc1da553cce9d398fe03bfe8d971c36964a3ddca24cb3bca63d278d",
+          "sha256": "f1684030258e969c6f9ac1b1f3d62b3ee821298a209db4aefea613b65b35fe13",
+          "sha1": "3bdd214b57b25b40b7522276c5047c4b7c46dce2",
+          "md5": "40cabb8d8912956182be97d8711544ec"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-shims-0.0.5-pnix1.aar",
+          "url": "wldroid-shims-0.0.5-pnix1.aar",
+          "size": 63638,
+          "sha512": "67d6168781082bbeb6058224ed2c0b894ec7cd6b58fe3188b4dedbf80d4b8f7dabc70b6d2cc1da553cce9d398fe03bfe8d971c36964a3ddca24cb3bca63d278d",
+          "sha256": "f1684030258e969c6f9ac1b1f3d62b3ee821298a209db4aefea613b65b35fe13",
+          "sha1": "3bdd214b57b25b40b7522276c5047c4b7c46dce2",
+          "md5": "40cabb8d8912956182be97d8711544ec"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-shims-0.0.5-pnix1.aar",
+          "url": "wldroid-shims-0.0.5-pnix1.aar",
+          "size": 63638,
+          "sha512": "67d6168781082bbeb6058224ed2c0b894ec7cd6b58fe3188b4dedbf80d4b8f7dabc70b6d2cc1da553cce9d398fe03bfe8d971c36964a3ddca24cb3bca63d278d",
+          "sha256": "f1684030258e969c6f9ac1b1f3d62b3ee821298a209db4aefea613b65b35fe13",
+          "sha1": "3bdd214b57b25b40b7522276c5047c4b7c46dce2",
+          "md5": "40cabb8d8912956182be97d8711544ec"
+        }
+      ]
+    }
+  ]
+}

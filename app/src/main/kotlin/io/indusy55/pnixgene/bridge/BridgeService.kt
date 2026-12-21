@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import io.indusy55.pnixgene.MainActivity
 import io.indusy55.pnixgene.PnixgeneApp
@@ -26,6 +27,7 @@ class BridgeService : Service() {
   private val binder = Binder()
   private var foregroundClients = 0
   private var boundClients = 0
+  private var wakeLock: PowerManager.WakeLock? = null
 
   private val graph: io.indusy55.pnixgene.app.AppGraph
     get() = (application as PnixgeneApp).graph
@@ -69,6 +71,7 @@ class BridgeService : Service() {
   override fun onDestroy() {
     foregroundClients = 0
     boundClients = 0
+    releaseWakeLock()
     runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     graph.bridgeRuntime.stop()
     super.onDestroy()
@@ -81,10 +84,32 @@ class BridgeService : Service() {
     } else {
       startForeground(NOTIFICATION_ID, notification)
     }
+    acquireWakeLock()
   }
 
   private fun leaveForeground() {
+    releaseWakeLock()
     runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+  }
+
+  private fun acquireWakeLock() {
+    val existing = wakeLock
+    if (existing?.isHeld == true) return
+    runCatching {
+      val manager = getSystemService(PowerManager::class.java) ?: return
+      val lock =
+        manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pnixgene:guest-session").apply {
+          setReferenceCounted(false)
+        }
+      lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+      wakeLock = lock
+    }
+  }
+
+  private fun releaseWakeLock() {
+    val lock = wakeLock
+    wakeLock = null
+    if (lock != null) runCatching { if (lock.isHeld) lock.release() }
   }
 
   private fun buildNotification(): Notification {
@@ -133,6 +158,7 @@ class BridgeService : Service() {
     const val ACTION_RELEASE = "io.indusy55.pnixgene.action.BRIDGE_RELEASE"
     private const val CHANNEL_ID = "pnix_background_session"
     private const val NOTIFICATION_ID = 0x504e01
+    private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
 
     fun acquire(context: Context) {
       val app = context.applicationContext

@@ -301,8 +301,8 @@ private val PNIX_AUDIO_UP_SCRIPT =
       pactl info >/dev/null 2>&1 && break
       sleep 0.1
     done
-    pactl load-module module-null-sink sink_name=pnix_output sink_properties=device.description=PnixOutput >/dev/null 2>&1 || true
-    pactl load-module module-null-sink sink_name=pnix_input sink_properties=device.description=PnixInput >/dev/null 2>&1 || true
+    pactl load-module module-null-sink sink_name=pnix_output sink_properties=device.description=PnixOutput rate=48000 channels=2 format=s16le >/dev/null 2>&1 || true
+    pactl load-module module-null-sink sink_name=pnix_input sink_properties=device.description=PnixInput rate=48000 channels=2 format=s16le >/dev/null 2>&1 || true
     pactl set-default-sink pnix_output >/dev/null 2>&1 || true
     pactl set-default-source pnix_input.monitor >/dev/null 2>&1 || true
 
@@ -310,7 +310,7 @@ private val PNIX_AUDIO_UP_SCRIPT =
     if [ -f /run/pnix/audio-play.pid ] && kill -0 "§(cat /run/pnix/audio-play.pid 2>/dev/null)" 2>/dev/null; then
       echo "Pnixgene audio playback bridge already running"
     else
-      ( parec --device=pnix_output.monitor --format=s16le --rate=48000 --channels=2 --latency-msec=40 \
+      ( parec --device=pnix_output.monitor --format=s16le --rate=48000 --channels=2 --latency-msec=200 \
           | socat - TCP:127.0.0.1:47616 >/dev/null 2>&1 ) &
       echo §! > /run/pnix/audio-play.pid
       echo "Pnixgene audio playback bridge started"
@@ -320,7 +320,7 @@ private val PNIX_AUDIO_UP_SCRIPT =
       echo "Pnixgene microphone bridge already running"
     else
       ( socat TCP:127.0.0.1:47617 - 2>/dev/null \
-          | pacat --playback --device=pnix_input --format=s16le --rate=48000 --channels=1 --latency-msec=40 >/dev/null 2>&1 ) &
+          | pacat --playback --device=pnix_input --format=s16le --rate=48000 --channels=1 --latency-msec=200 >/dev/null 2>&1 ) &
       echo §! > /run/pnix/audio-mic.pid
       echo "Pnixgene microphone bridge started"
     fi
@@ -343,7 +343,11 @@ private val PNIX_AUDIO_SESSION_SCRIPT =
       exec "§@"
     fi
     export PULSE_SERVER="tcp:127.0.0.1:§PORT"
-    export PULSE_LATENCY_MSEC="§{PULSE_LATENCY_MSEC:-30}"
+    # PRoot syscall tracing plus software rendering delays guest audio threads. At 30 ms the
+    # null sink block (~7.5 ms) and app sink-input buffer (~15 ms) starved regularly, so the
+    # monitor emitted exact-zero gaps (up to 30 ms) into the Android bridge. 300 ms keeps the
+    # null-sink clock block around 130 ms and the app sink-input buffer around 170 ms.
+    export PULSE_LATENCY_MSEC="§{PULSE_LATENCY_MSEC:-300}"
     RUNTIME="§{XDG_RUNTIME_DIR:-/tmp}/pnix-audio-§PORT"
     mkdir -p "§RUNTIME" 2>/dev/null || true
     chmod 700 "§RUNTIME" 2>/dev/null || true
@@ -380,17 +384,17 @@ private val PNIX_AUDIO_SESSION_SCRIPT =
     done
     if [ "§READY" = "1" ]; then
       if command -v pactl >/dev/null 2>&1; then
-        pactl load-module module-null-sink sink_name=pnix_output sink_properties=device.description=PnixOutput >/dev/null 2>&1 || true
-        pactl load-module module-null-sink sink_name=pnix_input sink_properties=device.description=PnixInput >/dev/null 2>&1 || true
+        pactl load-module module-null-sink sink_name=pnix_output sink_properties=device.description=PnixOutput rate=48000 channels=2 format=s16le >/dev/null 2>&1 || true
+        pactl load-module module-null-sink sink_name=pnix_input sink_properties=device.description=PnixInput rate=48000 channels=2 format=s16le >/dev/null 2>&1 || true
         pactl set-default-sink pnix_output >/dev/null 2>&1 || true
         pactl set-default-source pnix_input.monitor >/dev/null 2>&1 || true
       fi
       if command -v parec >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
-        setsid bash -c 'exec 2>/dev/null; parec --device=pnix_output.monitor --format=s16le --rate=48000 --channels=2 --latency-msec=25 | socat - TCP:127.0.0.1:47616,forever,interval=1' &
+        setsid bash -c 'exec 2>/dev/null; parec --device=pnix_output.monitor --format=s16le --rate=48000 --channels=2 --latency-msec=200 | socat - TCP:127.0.0.1:47616,forever,interval=1' &
         PLAY_PID=§!
       fi
       if command -v pacat >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
-        setsid bash -c 'exec 2>/dev/null; socat TCP:127.0.0.1:47617,forever,interval=1 - | pacat --playback --device=pnix_input --format=s16le --rate=48000 --channels=1 --latency-msec=25' &
+        setsid bash -c 'exec 2>/dev/null; socat TCP:127.0.0.1:47617,forever,interval=1 - | pacat --playback --device=pnix_input --format=s16le --rate=48000 --channels=1 --latency-msec=200' &
         MIC_PID=§!
       fi
     else

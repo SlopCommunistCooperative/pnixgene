@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.indusy55.pnixgene.PnixgeneApp
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
+import nu.shel.wldroid.virgl.GpuMode
 import io.indusy55.pnixgene.core.doctor.EnvironmentDoctor
 import io.indusy55.pnixgene.core.doctor.EnvironmentRepairer
 import io.indusy55.pnixgene.core.environment.BootstrapConfig
@@ -95,6 +96,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val audioEnabled: StateFlow<Boolean> = graph.settingsStore.audioEnabled
   val displayResolution: StateFlow<DisplayResolution> = graph.settingsStore.displayResolution
   val displayScale: StateFlow<DisplayScale> = graph.settingsStore.displayScale
+  val gpuMode: StateFlow<GpuMode> = graph.settingsStore.gpuMode
+  val hardwareDecodeEnabled: StateFlow<Boolean> = graph.settingsStore.hardwareDecodeEnabled
   val bridgeStatus: StateFlow<BridgeStatus> = graph.bridgeRuntime.status
 
   private val _catalogState = MutableStateFlow(CatalogUiState())
@@ -356,6 +359,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setDisplayScale(scale: DisplayScale) {
     graph.settingsStore.setDisplayScale(scale)
+  }
+
+  fun setGpuMode(mode: GpuMode) {
+    graph.settingsStore.setGpuMode(mode)
+  }
+
+  fun setHardwareDecodeEnabled(enabled: Boolean) {
+    graph.settingsStore.setHardwareDecodeEnabled(enabled)
   }
 
   private fun refreshEnvironments() {

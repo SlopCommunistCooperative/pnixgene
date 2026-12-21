@@ -6,6 +6,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
+#include <poll.h>
+#include <time.h>
 #include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/config.h>
@@ -102,10 +105,67 @@ static struct wlr_dmabuf_v1_buffer *dmabuf_v1_buffer_from_buffer(
 	return buffer;
 }
 
+/*
+ * Android's vendor EGL cannot import foreign raw DMA-BUFs into GLES, so
+ * WLDroid composites them through this CPU read path.  Two details keep it
+ * from tearing and stalling: the mapping is kept for the buffer's lifetime
+ * (instead of faulting 27 MB of pages every frame), and each read waits for
+ * the writers' DMA-BUF fence before copying pixels out.
+ */
+#define PNIX_DMA_BUF_SYNC_READ 1
+#define PNIX_DMA_BUF_IOCTL_EXPORT_SYNC_FILE 0xc0086202
+struct pnix_dma_buf_export_sync_file {
+	uint32_t flags;
+	int32_t fd;
+};
+
+static double timespec_ms(const struct timespec *a) {
+	return (double)a->tv_sec * 1000.0 + (double)a->tv_nsec / 1e6;
+}
+
+static bool wait_dmabuf_write_fence(int fd, double *wait_ms, int *saw_fence,
+		int *timed_out, int *export_errno) {
+	*wait_ms = 0.0;
+	*saw_fence = 0;
+	*timed_out = 0;
+	*export_errno = 0;
+	struct pnix_dma_buf_export_sync_file exp = {
+		.flags = PNIX_DMA_BUF_SYNC_READ,
+		.fd = -1,
+	};
+	if (ioctl(fd, PNIX_DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &exp) != 0) {
+		*export_errno = errno;
+		return false;
+	}
+	if (exp.fd < 0) {
+		return true; /* no outstanding writers */
+	}
+	*saw_fence = 1;
+	struct timespec start, end;
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	struct pollfd pfd = { .fd = exp.fd, .events = POLLIN };
+	int ret;
+	do {
+		ret = poll(&pfd, 1, 120);
+	} while (ret < 0 && errno == EINTR);
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	*wait_ms = timespec_ms(&end) - timespec_ms(&start);
+	if (ret == 0) {
+		*timed_out = 1;
+	}
+	close(exp.fd);
+	return ret > 0;
+}
+
 static void buffer_destroy(struct wlr_buffer *wlr_buffer) {
 	struct wlr_dmabuf_v1_buffer *buffer =
 		dmabuf_v1_buffer_from_buffer(wlr_buffer);
 	wl_list_remove(&buffer->release.link);
+	if (buffer->mapped_data) {
+		munmap(buffer->mapped_data, buffer->mapped_size);
+		buffer->mapped_data = NULL;
+		buffer->mapped_size = 0;
+	}
 
 	wlr_buffer_finish(wlr_buffer);
 
@@ -128,11 +188,6 @@ static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buffer,
 		uint32_t flags, void **data, uint32_t *format, size_t *stride) {
 	struct wlr_dmabuf_v1_buffer *buffer = dmabuf_v1_buffer_from_buffer(wlr_buffer);
 
-	wlr_log(WLR_INFO, "linux-dmabuf CPU fallback: enter flags=0x%x n_planes=%d format=0x%x fd[0]=%d %dx%d stride=%u",
-			flags, buffer->attributes.n_planes, buffer->attributes.format,
-			buffer->attributes.fd[0], wlr_buffer->width, wlr_buffer->height,
-			buffer->attributes.stride[0]);
-
 	// Only support read access on single-plane buffers
 	if (flags != WLR_BUFFER_DATA_PTR_ACCESS_READ ||
 			buffer->attributes.n_planes != 1) {
@@ -141,57 +196,63 @@ static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buffer,
 		return false;
 	}
 
+	double wait_ms = 0.0;
+	int saw_fence = 0, timed_out = 0, export_errno = 0;
+	wait_dmabuf_write_fence(buffer->attributes.fd[0], &wait_ms, &saw_fence,
+			&timed_out, &export_errno);
+
 	size_t size = (size_t)buffer->attributes.stride[0] * wlr_buffer->height;
-
-	// Check if fd is large enough for the requested mapping
-	struct stat st;
-	if (fstat(buffer->attributes.fd[0], &st) == 0) {
-		if ((off_t)(size + buffer->attributes.offset[0]) > st.st_size) {
-			wlr_log(WLR_ERROR, "linux-dmabuf CPU fallback: fd size %jd < needed %zu+%u",
-					(intmax_t)st.st_size, size, buffer->attributes.offset[0]);
-			// If offset is 0 and fd has data, try with actual fd size
-			if (buffer->attributes.offset[0] == 0 && st.st_size > 0) {
-				size = (size_t)st.st_size;
-			} else {
-				return false;
-			}
-		}
-	}
-
-	// Handle non-page-aligned offset
 	long page_size = sysconf(_SC_PAGESIZE);
 	off_t aligned_offset = buffer->attributes.offset[0] & ~(page_size - 1);
 	size_t extra = buffer->attributes.offset[0] - aligned_offset;
 
-	void *map = mmap(NULL, size + extra, PROT_READ, MAP_SHARED,
-			buffer->attributes.fd[0], aligned_offset);
-	if (map == MAP_FAILED) {
-		wlr_log(WLR_ERROR, "linux-dmabuf CPU fallback mmap failed: fd=%d size=%zu offset=%u errno=%d (%s)",
-				buffer->attributes.fd[0], size, buffer->attributes.offset[0],
-				errno, strerror(errno));
-		return false;
+	bool first_map = buffer->mapped_data == NULL;
+	if (first_map) {
+		// Check if fd is large enough for the requested mapping
+		struct stat st;
+		if (fstat(buffer->attributes.fd[0], &st) == 0) {
+			if ((off_t)(size + buffer->attributes.offset[0]) > st.st_size) {
+				wlr_log(WLR_ERROR, "linux-dmabuf CPU fallback: fd size %jd < needed %zu+%u",
+						(intmax_t)st.st_size, size, buffer->attributes.offset[0]);
+				// If offset is 0 and fd has data, try with actual fd size
+				if (buffer->attributes.offset[0] == 0 && st.st_size > 0) {
+					size = (size_t)st.st_size;
+				} else {
+					return false;
+				}
+			}
+		}
+
+		void *map = mmap(NULL, size + extra, PROT_READ, MAP_SHARED,
+				buffer->attributes.fd[0], aligned_offset);
+		if (map == MAP_FAILED) {
+			wlr_log(WLR_ERROR, "linux-dmabuf CPU fallback mmap failed: fd=%d size=%zu offset=%u errno=%d (%s)",
+					buffer->attributes.fd[0], size, buffer->attributes.offset[0],
+					errno, strerror(errno));
+			return false;
+		}
+		buffer->mapped_data = map;
+		buffer->mapped_size = size + extra;
 	}
 
-	wlr_log(WLR_DEBUG, "linux-dmabuf CPU fallback mmap OK: fd=%d %zux%d stride=%u",
-			buffer->attributes.fd[0], size, wlr_buffer->height, buffer->attributes.stride[0]);
-	wlr_log(WLR_INFO, "linux-dmabuf CPU fallback: format=0x%08x -> will try gles2_texture_from_pixels",
-			buffer->attributes.format);
+	static int access_count = 0;
+	int n = __atomic_add_fetch(&access_count, 1, __ATOMIC_RELAXED);
+	if (n <= 5 || n % 120 == 0) {
+		wlr_log(WLR_INFO, "dmabuf CPU read #%d: mapped=%d fence=%d wait=%.2fms timeout=%d export_errno=%d format=0x%x %dx%d",
+				n, !first_map, saw_fence, wait_ms, timed_out, export_errno,
+				buffer->attributes.format, wlr_buffer->width, wlr_buffer->height);
+	}
 
-	buffer->mapped_data = map;
-	buffer->mapped_size = size + extra;
-	*data = (char *)map + extra;
+	*data = (char *)buffer->mapped_data + extra;
 	*format = buffer->attributes.format;
 	*stride = buffer->attributes.stride[0];
 	return true;
 }
 
 static void buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer) {
-	struct wlr_dmabuf_v1_buffer *buffer = dmabuf_v1_buffer_from_buffer(wlr_buffer);
-	if (buffer->mapped_data) {
-		munmap(buffer->mapped_data, buffer->mapped_size);
-		buffer->mapped_data = NULL;
-		buffer->mapped_size = 0;
-	}
+	/* Keep the mapping until buffer_destroy: remapping 27 MB per frame made
+	 * every commit fault thousands of pages and stalled the compositor. */
+	(void)wlr_buffer;
 }
 
 static const struct wlr_buffer_impl buffer_impl = {

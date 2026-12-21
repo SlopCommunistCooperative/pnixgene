@@ -101,13 +101,76 @@ static void surface_handle_damage(struct wl_client *client,
 		x, y, width, height);
 }
 
+struct pnix_frame_cb_data {
+	struct timespec requested;
+};
+
 static void callback_handle_resource_destroy(struct wl_resource *resource) {
 	wl_list_remove(wl_resource_get_link(resource));
+	free(wl_resource_get_user_data(resource));
+}
+
+#define PNIX_FRAME_STAT_SLOTS 32
+struct pnix_surface_frame_stat {
+	struct wlr_surface *surface;
+	struct timespec window;
+	int requested;
+	int sent;
+	double latency_sum;
+	double latency_max;
+};
+static struct pnix_surface_frame_stat
+	pnix_surface_frame_stats[PNIX_FRAME_STAT_SLOTS];
+
+static struct pnix_surface_frame_stat *pnix_surface_frame_stat(
+		struct wlr_surface *surface) {
+	struct pnix_surface_frame_stat *slot = NULL;
+	for (int i = 0; i < PNIX_FRAME_STAT_SLOTS; i++) {
+		if (pnix_surface_frame_stats[i].surface == surface) {
+			slot = &pnix_surface_frame_stats[i];
+			break;
+		}
+		if (slot == NULL && pnix_surface_frame_stats[i].surface == NULL) {
+			slot = &pnix_surface_frame_stats[i];
+		}
+	}
+	if (slot == NULL) {
+		return NULL;
+	}
+	if (slot->surface == NULL) {
+		slot->surface = surface;
+		clock_gettime(CLOCK_MONOTONIC, &slot->window);
+	}
+	return slot;
+}
+
+static void pnix_surface_frame_log(struct pnix_surface_frame_stat *slot,
+		struct wlr_surface *surface, const struct timespec *now) {
+	long elapsed_ms = (now->tv_sec - slot->window.tv_sec) * 1000L +
+		(now->tv_nsec - slot->window.tv_nsec) / 1000000L;
+	if (elapsed_ms < 1000) {
+		return;
+	}
+	wlr_log(WLR_INFO, "surface %p %dx%d frame: req=%d/s sent=%d/s avg=%.1fms max=%.1fms",
+		(void *)surface, surface->current.width, surface->current.height,
+		slot->requested * 1000 / (int)elapsed_ms,
+		slot->sent * 1000 / (int)elapsed_ms,
+		slot->sent ? slot->latency_sum / slot->sent : 0.0,
+		slot->latency_max);
+	slot->window = *now;
+	slot->requested = 0;
+	slot->sent = 0;
+	slot->latency_sum = 0.0;
+	slot->latency_max = 0.0;
 }
 
 static void surface_handle_frame(struct wl_client *client,
 		struct wl_resource *resource, uint32_t callback) {
 	struct wlr_surface *surface = wlr_surface_from_resource(resource);
+	struct pnix_surface_frame_stat *stat = pnix_surface_frame_stat(surface);
+	if (stat != NULL) {
+		stat->requested++;
+	}
 
 	struct wl_resource *callback_resource = wl_resource_create(client,
 		&wl_callback_interface, CALLBACK_VERSION, callback);
@@ -115,7 +178,11 @@ static void surface_handle_frame(struct wl_client *client,
 		wl_resource_post_no_memory(resource);
 		return;
 	}
-	wl_resource_set_implementation(callback_resource, NULL, NULL,
+	struct pnix_frame_cb_data *cb_data = calloc(1, sizeof(*cb_data));
+	if (cb_data != NULL) {
+		clock_gettime(CLOCK_MONOTONIC, &cb_data->requested);
+	}
+	wl_resource_set_implementation(callback_resource, NULL, cb_data,
 		callback_handle_resource_destroy);
 
 	wl_list_insert(surface->pending.frame_callback_list.prev,
@@ -1135,11 +1202,27 @@ void wlr_surface_send_leave(struct wlr_surface *surface,
 
 void wlr_surface_send_frame_done(struct wlr_surface *surface,
 		const struct timespec *when) {
+	struct pnix_surface_frame_stat *stat = pnix_surface_frame_stat(surface);
 	struct wl_resource *resource, *tmp;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
 	wl_resource_for_each_safe(resource, tmp,
 			&surface->current.frame_callback_list) {
+		struct pnix_frame_cb_data *cb_data = wl_resource_get_user_data(resource);
+		if (cb_data != NULL && stat != NULL) {
+			double lat = (double)(now.tv_sec - cb_data->requested.tv_sec) * 1000.0 +
+				(double)(now.tv_nsec - cb_data->requested.tv_nsec) / 1e6;
+			stat->latency_sum += lat;
+			if (lat > stat->latency_max) stat->latency_max = lat;
+		}
+		if (stat != NULL) {
+			stat->sent++;
+		}
 		wl_callback_send_done(resource, timespec_to_msec(when));
 		wl_resource_destroy(resource);
+	}
+	if (stat != NULL) {
+		pnix_surface_frame_log(stat, surface, &now);
 	}
 }
 

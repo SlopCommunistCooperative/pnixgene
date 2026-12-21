@@ -1,0 +1,137 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "nu.shel.wldroid",
+    "module": "wldroid-virgl",
+    "version": "0.0.5",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-virgl-0.0.5.aar",
+          "url": "wldroid-virgl-0.0.5.aar",
+          "size": 464797,
+          "sha512": "3028d8b1fe6efd4a3668120b06928e193b59c22e88a00295b5a4473bca9a42ee0252345637ac0455b336c52c273c5ee8afeadad5a8654d40b1b3d5d93a217bc4",
+          "sha256": "367d6aa0a66536a4db8d45b4d244c6b0969edfe44d969b78c39eb979ff3f9034",
+          "sha1": "577139cc40c3031ba0decd776bb9b1a96f3f51dd",
+          "md5": "275a74246ee8aaeab580fb2a7efc6294"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "androidx.datastore",
+          "module": "datastore-preferences",
+          "version": {
+            "requires": "1.1.4"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-virgl-0.0.5.aar",
+          "url": "wldroid-virgl-0.0.5.aar",
+          "size": 464797,
+          "sha512": "3028d8b1fe6efd4a3668120b06928e193b59c22e88a00295b5a4473bca9a42ee0252345637ac0455b336c52c273c5ee8afeadad5a8654d40b1b3d5d93a217bc4",
+          "sha256": "367d6aa0a66536a4db8d45b4d244c6b0969edfe44d969b78c39eb979ff3f9034",
+          "sha1": "577139cc40c3031ba0decd776bb9b1a96f3f51dd",
+          "md5": "275a74246ee8aaeab580fb2a7efc6294"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-virgl-0.0.5-sources.jar",
+          "url": "wldroid-virgl-0.0.5-sources.jar",
+          "size": 8575,
+          "sha512": "b4b3073736a89974ed2bee4e083c8645bc87c03e2f9decc1b2db4c6b5c919f800a82f6afaf11dbc73925197c4783b19572c8e1f49a40dda44f794bff80e65bbb",
+          "sha256": "f0632db51708e3811667f6dbb3c98f142ba4fd31e82b1fd78265ae2e52995ac2",
+          "sha1": "7519b3b208cb0b94f7fe6fda8891fe39ff3319db",
+          "md5": "cc4dfe5ed36cc4ac6b4402aa45c0cc71"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-virgl-0.0.5-javadoc.jar",
+          "url": "wldroid-virgl-0.0.5-javadoc.jar",
+          "size": 315297,
+          "sha512": "0a064b9c54da80daaf6095a6b783f3febd3866d5f95b04e11558d87b412eb14583eb9edf27fd35ee8156478139927635e55d11038389569dcffba5f18d9635ec",
+          "sha256": "c17ca2892d30b41b9faea943a856d532e06c87ee214b14117e377e132f07509e",
+          "sha1": "db2eb40b23dc6f22859d0a5ca9edfdc9e9c72af1",
+          "md5": "e3f4274f56cd3cd05531bf81a15afed5"
+        }
+      ]
+    }
+  ]
+}

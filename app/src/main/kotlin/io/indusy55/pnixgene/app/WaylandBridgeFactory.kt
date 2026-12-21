@@ -211,6 +211,11 @@ class WaylandBridgeFactory(
       // XKB data is large and identical for every compositor; extract it once and share it.
       val xkbPath = XkbExtractor(context).extract(File(context.cacheDir, "pnix-wayland/xkb").absolutePath)
 
+      val ahbSocket = File(sessionCache, "ahb-registry.sock").absoluteFile
+      ahbSocket.delete()
+      ahbSocket.parentFile?.mkdirs()
+      Os.setenv("AHB_REGISTRY_SOCKET", ahbSocket.absolutePath, true)
+      Os.setenv("WLR_RENDERER", "pixman", true)
       val guestXwayland = environment?.let { File(it.rootfsPath, "usr/bin/Xwayland") }
       val canRunXwayland =
         environment != null &&
@@ -238,7 +243,7 @@ class WaylandBridgeFactory(
               xwaylandTmpDir = tempDir.absolutePath,
               gpuMode = "SOFTWARE",
               testClientEnabled = false,
-              ahbRegistrySocketPath = "",
+              ahbRegistrySocketPath = ahbSocket.absolutePath,
             ),
           xwaylandEnabled = true,
           cacheDir = sessionCache,
@@ -255,7 +260,7 @@ class WaylandBridgeFactory(
               xwaylandTmpDir = "",
               gpuMode = "SOFTWARE",
               testClientEnabled = false,
-              ahbRegistrySocketPath = "",
+              ahbRegistrySocketPath = ahbSocket.absolutePath,
             ),
           xwaylandEnabled = false,
           cacheDir = sessionCache,
@@ -284,6 +289,7 @@ class WaylandBridgeFactory(
       xwaylandDisplay = display,
       guestRuntimeDir = WaylandEndpoint.DEFAULT_GUEST_RUNTIME_DIR,
       x11HostDir = x11HostDir,
+      ahbRegistrySocketPath = prepared.config.ahbRegistrySocketPath.takeIf { it.isNotBlank() },
     )
   }
 

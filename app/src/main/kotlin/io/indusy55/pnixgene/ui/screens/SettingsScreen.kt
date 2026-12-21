@@ -47,8 +47,10 @@ import io.indusy55.pnixgene.R
 import io.indusy55.pnixgene.bridge.BridgeStatus
 import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.DisplayScale
+import io.indusy55.pnixgene.core.gpu.GuestGpuPlanner
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.core.model.PnixVersions
+import nu.shel.wldroid.virgl.GpuMode
 import io.indusy55.pnixgene.ui.components.MonoLabel
 import io.indusy55.pnixgene.ui.components.PnixCard
 import io.indusy55.pnixgene.ui.components.PnixDivider
@@ -73,8 +75,12 @@ fun SettingsScreen(
   micGranted: Boolean,
   notificationsGranted: Boolean,
   waylandAvailable: Boolean,
+  gpuMode: GpuMode = GpuMode.AUTO,
+  hardwareDecodeEnabled: Boolean = true,
   onSetLaunchMode: (LaunchMode) -> Unit,
   onSetAudioEnabled: (Boolean) -> Unit,
+  onSetGpuMode: (GpuMode) -> Unit = {},
+  onSetHardwareDecodeEnabled: (Boolean) -> Unit = {},
   onRequestMic: () -> Unit,
   onRequestNotifications: () -> Unit,
   modifier: Modifier = Modifier,
@@ -198,6 +204,111 @@ fun SettingsScreen(
           text = stringResource(R.string.settings_display_scale_current, displayScale.label, displayScale.percent),
           style = MonoSmallStyle,
           color = PnixColors.Muted,
+        )
+      }
+
+      Spacer(Modifier.height(16.dp))
+      PnixCard(modifier = Modifier.fillMaxWidth()) {
+        SettingHeader(
+          icon = PnixIcons.Desktop,
+          color = PnixColors.Amber,
+          title = stringResource(R.string.settings_gpu_title),
+          body = stringResource(R.string.settings_gpu_body),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+          text = stringResource(R.string.settings_gpu_modes_label),
+          style = MaterialTheme.typography.titleSmall,
+          color = PnixColors.Text,
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          GuestGpuPlanner.selectableModes.forEach { mode ->
+            PnixPillButton(
+              text = stringResource(gpuModeLabelRes(mode)),
+              onClick = { onSetGpuMode(mode) },
+              selected = gpuMode == mode,
+            )
+          }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text =
+            stringResource(
+              when (gpuMode) {
+                GpuMode.AUTO -> R.string.settings_gpu_mode_auto_desc
+                GpuMode.VIRGL_GLES -> R.string.settings_gpu_mode_virgl_gles_desc
+                GpuMode.VIRGL_ZINK -> R.string.settings_gpu_mode_virgl_zink_desc
+                GpuMode.TURNIP_DIRECT -> R.string.settings_gpu_mode_turnip_desc
+                GpuMode.SOFTWARE -> R.string.settings_gpu_mode_software_desc
+                GpuMode.VENUS -> R.string.settings_gpu_mode_auto_desc
+              },
+            ),
+          style = MaterialTheme.typography.bodySmall,
+          color = PnixColors.Muted,
+        )
+      }
+
+      Spacer(Modifier.height(16.dp))
+      PnixCard(modifier = Modifier.fillMaxWidth()) {
+        SettingHeader(
+          icon = PnixIcons.Play,
+          color = PnixColors.Mint,
+          title = stringResource(R.string.settings_video_title),
+          body = stringResource(R.string.settings_video_body),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.settings_video_toggle),
+              style = MaterialTheme.typography.titleSmall,
+              color = PnixColors.Text,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+              text = stringResource(R.string.settings_video_port, audioStatus.videoPort),
+              style = MonoSmallStyle,
+              color = PnixColors.Muted,
+            )
+          }
+          Spacer(Modifier.width(12.dp))
+          Switch(
+            checked = hardwareDecodeEnabled,
+            onCheckedChange = onSetHardwareDecodeEnabled,
+          )
+        }
+        Spacer(Modifier.height(10.dp))
+        StatusPill(
+          text =
+            stringResource(
+              when {
+                !hardwareDecodeEnabled -> R.string.settings_video_status_disabled
+                audioStatus.videoActive -> R.string.settings_video_status_active
+                audioStatus.videoError != null -> R.string.settings_video_status_error
+                else -> R.string.settings_video_status_stopped
+              },
+              audioStatus.videoError.orEmpty(),
+            ),
+          color =
+            when {
+              !hardwareDecodeEnabled -> PnixColors.Faint
+              audioStatus.videoActive -> PnixColors.Mint
+              audioStatus.videoError != null -> PnixColors.Coral
+              else -> PnixColors.Faint
+            },
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+          text = stringResource(R.string.settings_video_hint),
+          style = MaterialTheme.typography.bodySmall,
+          color = PnixColors.Faint,
         )
       }
 
@@ -394,6 +505,16 @@ fun SettingsScreen(
   }
 }
 
+private fun gpuModeLabelRes(mode: GpuMode): Int =
+  when (mode) {
+    GpuMode.AUTO -> R.string.settings_gpu_mode_auto
+    GpuMode.VIRGL_GLES -> R.string.settings_gpu_mode_virgl_gles
+    GpuMode.VIRGL_ZINK -> R.string.settings_gpu_mode_virgl_zink
+    GpuMode.TURNIP_DIRECT -> R.string.settings_gpu_mode_turnip
+    GpuMode.SOFTWARE -> R.string.settings_gpu_mode_software
+    GpuMode.VENUS -> R.string.settings_gpu_mode_auto
+  }
+
 @Composable
 private fun ModeOption(
   icon: ImageVector,
@@ -523,8 +644,10 @@ private fun SettingsScreenPreview() {
     SettingsScreen(
       launchMode = LaunchMode.SINGLE_APP,
       audioEnabled = true,
-      audioStatus = BridgeStatus(controlActive = true, audioActive = true),
+      audioStatus = BridgeStatus(controlActive = true, audioActive = true, videoActive = true),
       micGranted = true,
+      gpuMode = GpuMode.AUTO,
+      hardwareDecodeEnabled = true,
       notificationsGranted = false,
       waylandAvailable = true,
       onSetLaunchMode = {},

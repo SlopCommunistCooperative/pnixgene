@@ -88,6 +88,7 @@ object BridgeProtocol {
   const val CONTROL_PORT = 47615
   const val AUDIO_PLAY_PORT = 47616
   const val AUDIO_MIC_PORT = 47617
+  const val VIDEO_DECODE_PORT = 47619
   const val MAX_LINE_CHARS = 64 * 1024
   const val TOKEN_FILE_IN_GUEST = "/etc/pnix/bridge.token"
 

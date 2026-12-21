@@ -290,6 +290,7 @@ static bool egl_init_display(struct wlr_egl *egl, EGLDisplay display,
 
 	egl->exts.EXT_image_dma_buf_import =
 		check_egl_ext(display_exts_str, "EGL_EXT_image_dma_buf_import");
+	egl->real_image_dma_buf_import = egl->exts.EXT_image_dma_buf_import;
 #ifdef __ANDROID__
 	if (!egl->exts.EXT_image_dma_buf_import) {
 		// IMPORTANT: This aliasing tricks wlroots into enabling DMA-BUF texture
@@ -771,6 +772,13 @@ EGLImageKHR wlr_egl_create_image_from_dmabuf(struct wlr_egl *egl,
 		wlr_log(WLR_ERROR, "dmabuf import extension not present");
 		return NULL;
 	}
+#ifdef __ANDROID__
+	/* Only the AHB registry path can be imported on Android EGL when the
+	 * vendor driver lacks real EGL_EXT_image_dma_buf_import. Skip the futile
+	 * eglCreateImageKHR attempts per frame; the caller falls back to CPU. */
+	if (!egl->real_image_dma_buf_import)
+		return NULL;
+#endif
 
 	if (attributes->modifier != DRM_FORMAT_MOD_INVALID &&
 			attributes->modifier != DRM_FORMAT_MOD_LINEAR &&
@@ -848,12 +856,15 @@ EGLImageKHR wlr_egl_create_image_from_dmabuf(struct wlr_egl *egl,
 	EGLImageKHR image = egl->procs.eglCreateImageKHR(egl->display, EGL_NO_CONTEXT,
 		EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
 	if (image == EGL_NO_IMAGE_KHR) {
-		EGLint err = eglGetError();
-		wlr_log(WLR_ERROR, "eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT) failed: "
-			"EGL error 0x%x, format=0x%x %dx%d modifier=0x%llx n_planes=%d fd[0]=%d",
-			err, attributes->format, attributes->width, attributes->height,
-			(unsigned long long)attributes->modifier,
-			attributes->n_planes, attributes->fd[0]);
+		static int fail_logged = 0;
+		if (fail_logged++ < 3) {
+			EGLint err = eglGetError();
+			wlr_log(WLR_ERROR, "eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT) failed: "
+				"EGL error 0x%x, format=0x%x %dx%d modifier=0x%llx n_planes=%d fd[0]=%d",
+				err, attributes->format, attributes->width, attributes->height,
+				(unsigned long long)attributes->modifier,
+				attributes->n_planes, attributes->fd[0]);
+		}
 		return EGL_NO_IMAGE_KHR;
 	}
 

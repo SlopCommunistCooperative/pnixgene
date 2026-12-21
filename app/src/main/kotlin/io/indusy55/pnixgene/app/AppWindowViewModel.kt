@@ -1,6 +1,7 @@
 package io.indusy55.pnixgene.app
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.indusy55.pnixgene.PnixgeneApp
@@ -17,6 +18,7 @@ import io.indusy55.pnixgene.core.session.GuestAudioSession
 import io.indusy55.pnixgene.runtime.StartOutcome
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,9 @@ class AppWindowViewModel(application: Application) : AndroidViewModel(applicatio
   val state: StateFlow<AppWindowUiState> = _state.asStateFlow()
 
   private var loadJob: Job? = null
-  private var activeProcess: Process? = null
+  private var gpuJob: Job? = null
+  @Volatile private var activeProcess: Process? = null
+  @Volatile private var activeGpu: GuestGpuLaunch? = null
   @Volatile private var processGeneration = 0L
   @Volatile private var launchedSessionToken = 0L
   private var nextGeneration = 0L
@@ -139,54 +143,100 @@ class AppWindowViewModel(application: Application) : AndroidViewModel(applicatio
     stopActiveProcessLocked()
     val processGen = ++processGeneration
     _state.update { it.copy(launching = true, launchError = null, active = true, exitCode = null, logs = emptyList()) }
-    val guestEnv =
-      ProotCommandBuilder.guestEnvironment(
-        endpoint = endpoint,
-        extra = mapOf("PNIX_DESKTOP_ID" to entry.id, "PNIX_DESKTOP_NAME" to entry.name),
-      )
-    runCatching {
-      RootfsBootstrap(File(environment.rootfsPath), BootstrapConfig(bridgeToken = graph.bridgeToken))
-        .applyBridge()
-    }
-    val (launchArgv, launchEnv) =
-      GuestAudioSession.wrap(
-        rootfsPath = environment.rootfsPath,
-        argv = planned.argv,
-        guestEnv = guestEnv,
-        enabled = graph.settingsStore.audioEnabled.value,
-      )
-    val outcome =
-      graph.runtime.startProcess(
-        envId = environment.id,
-        rootfsPath = environment.rootfsPath,
-        argv = launchArgv,
-        workDir = planned.workDir,
-        guestEnv = launchEnv,
-        endpoint = endpoint,
-        onLine = { line ->
-          if (processGeneration == processGen) {
-            _state.update { current -> current.copy(logs = (current.logs + line).takeLast(MAX_LOGS)) }
+    gpuJob =
+      viewModelScope.launch {
+        var gpu: GuestGpuLaunch? = null
+        try {
+          gpu =
+            withContext(Dispatchers.IO) {
+              runCatching {
+                  val bootstrap =
+                    RootfsBootstrap(File(environment.rootfsPath), BootstrapConfig(bridgeToken = graph.bridgeToken))
+                  bootstrap.applyBridge()
+                  bootstrap.applyNetwork()
+                }
+                .onFailure { error ->
+                  appendLog(processGen, "[bootstrap] ${error.message ?: error.javaClass.simpleName}")
+                }
+              graph.guestGpu.prepareLaunch(environment.id, environment.rootfsPath, endpoint) { line ->
+                appendLog(processGen, line)
+              }
+            }
+          if (processGeneration != processGen) {
+            gpu.close()
+            return@launch
           }
-        },
-        onExit = { code ->
-          if (processGeneration == processGen) {
-            activeProcess = null
-            _state.update { current ->
-              current.copy(launching = false, active = false, exitCode = code)
+          activeGpu = gpu
+          val guestEnv =
+            ProotCommandBuilder.guestEnvironment(
+              endpoint = endpoint,
+              extra = mapOf("PNIX_DESKTOP_ID" to entry.id, "PNIX_DESKTOP_NAME" to entry.name),
+            ) + gpu.guestEnv
+          val (launchArgv, launchEnv) =
+            GuestAudioSession.wrap(
+              rootfsPath = environment.rootfsPath,
+              argv = gpu.wrapArgv(planned.argv),
+              guestEnv = guestEnv,
+              enabled = graph.settingsStore.audioEnabled.value,
+            )
+          val outcome =
+            graph.runtime.startProcess(
+              envId = environment.id,
+              rootfsPath = environment.rootfsPath,
+              argv = launchArgv,
+              workDir = planned.workDir,
+              guestEnv = launchEnv,
+              endpoint = endpoint,
+              extraBinds = gpu.extraBinds,
+              tmpDirOverride = gpu.tmpDir,
+              onLine = { line -> appendLog(processGen, line) },
+              onExit = { code ->
+                if (processGeneration == processGen) {
+                  activeProcess = null
+                  activeGpu?.let { launch -> runCatching { launch.close() } }
+                  activeGpu = null
+                  _state.update { current ->
+                    current.copy(launching = false, active = false, exitCode = code)
+                  }
+                }
+              },
+            )
+          when (outcome) {
+            is StartOutcome.Started -> {
+              activeProcess = outcome.process
+              _state.update { it.copy(launching = false) }
+            }
+            is StartOutcome.Failed -> {
+              runCatching { gpu.close() }
+              if (activeGpu === gpu) activeGpu = null
+              _state.update {
+                it.copy(launching = false, active = false, launchError = outcome.error)
+              }
             }
           }
-        },
-      )
-    when (outcome) {
-      is StartOutcome.Started -> {
-        activeProcess = outcome.process
-        _state.update { it.copy(launching = false) }
-      }
-      is StartOutcome.Failed -> {
-        _state.update {
-          it.copy(launching = false, active = false, launchError = outcome.error)
+        } catch (cancelled: CancellationException) {
+          runCatching { gpu?.close() }
+          throw cancelled
+        } catch (error: Exception) {
+          runCatching { gpu?.close() }
+          if (activeGpu === gpu) activeGpu = null
+          if (processGeneration == processGen) {
+            _state.update {
+              it.copy(
+                launching = false,
+                active = false,
+                launchError = LaunchError(LaunchErrorCode.PROCESS_START_FAILED, error.message),
+              )
+            }
+          }
         }
       }
+  }
+
+  private fun appendLog(generation: Long, line: String) {
+    if (processGeneration == generation) {
+      Log.i("PnixGuest", line.take(800))
+      _state.update { current -> current.copy(logs = (current.logs + line).takeLast(MAX_LOGS)) }
     }
   }
 
@@ -197,8 +247,12 @@ class AppWindowViewModel(application: Application) : AndroidViewModel(applicatio
 
   private fun stopActiveProcessLocked() {
     processGeneration++
+    gpuJob?.cancel()
+    gpuJob = null
     activeProcess?.let { process -> runCatching { process.destroy() } }
     activeProcess = null
+    activeGpu?.let { gpu -> runCatching { gpu.close() } }
+    activeGpu = null
   }
 
   private data class LoadedWindow(

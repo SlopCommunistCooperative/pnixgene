@@ -28,6 +28,7 @@
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/render/allocator.h>
+#include <wlr/render/pixman.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
@@ -355,11 +356,23 @@ static void on_output_frame(struct wl_listener *listener, void *data) {
         return;
     }
 
-    bool committed = wlr_scene_output_commit(scene_output, NULL);
     static int frame_count = 0;
-    if (++frame_count <= 5 || frame_count % 600 == 0) {
-        LOGI_COMP("Frame %d: committed=%d, output %dx%d", frame_count,
-                  committed, server->output ? server->output->width : 0,
+    int n = ++frame_count;
+    bool needs = wlr_scene_output_needs_frame(scene_output);
+    bool committed = wlr_scene_output_commit(scene_output, NULL);
+    if (!committed && needs) {
+        static int commit_failures = 0;
+        int f = ++commit_failures;
+        if (f <= 5 || f % 60 == 0) {
+            LOGI_COMP("Scene commit FAILED #%d (output %dx%d)", f,
+                      server->output ? server->output->width : 0,
+                      server->output ? server->output->height : 0);
+        }
+    }
+    if (n <= 5 || n % 600 == 0) {
+        LOGI_COMP("Frame %d: committed=%d needs=%d, output %dx%d", n,
+                  committed, needs,
+                  server->output ? server->output->width : 0,
                   server->output ? server->output->height : 0);
     }
 
@@ -858,6 +871,15 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
     wlr_output_state_set_scale(&state, scale);
     wlr_output_commit_state(server->output, &state);
     wlr_output_state_finish(&state);
+    /* Commit of MODE/SCALE marks scene damage, but a frame event may not arrive if the
+     * Activity is resuming and Choreographer is still paused. Paint the resized output
+     * immediately (only when it has a live window) so the reattached Surface is never
+     * left on an empty buffer after a pause/resume or resize. */
+    if (!server->paused && server->output && server->output->enabled) {
+        struct android_output *ao =
+            wl_container_of(server->output, ao, wlr_output);
+        android_output_force_frame(ao);
+    }
     struct android_output *primary_ao =
         wl_container_of(server->output, primary_ao, wlr_output);
     android_output_set_refresh_rate(primary_ao, refresh_mhz);
@@ -1134,6 +1156,12 @@ static int on_vsync_event(int fd, uint32_t mask, void *data) {
     if (latest_ns <= 0) {
         return 0;
     }
+    static int vsync_count = 0;
+    int vsync_index = ++vsync_count;
+    if (vsync_index <= 5 || vsync_index % 120 == 0) {
+        LOGI_COMP("VSync #%d ts=%lld paused=%d output=%p", vsync_index,
+                  (long long)latest_ns, server->paused, (void *)server->output);
+    }
     if (!server->paused && server->output) {
         struct android_output *output =
             wl_container_of(server->output, output, wlr_output);
@@ -1172,16 +1200,18 @@ static int on_pause_resume_event(int fd, uint32_t mask, void *data) {
         server->paused = true;
         LOGI_COMP("Compositor paused — output detached");
     } else if (cmd == 'R') {
-        /* Resume: attach the pending window. */
+        /* Resume: attach the pending window. Clear paused before attaching because
+         * android_output_attach_window pushes one frame and on_output_frame drops frames
+         * while server->paused is set. */
         ANativeWindow *window = server->pending_resume_window;
         server->pending_resume_window = NULL;
+        server->paused = false;
         if (server->output && window) {
             struct android_output *output =
                 wl_container_of(server->output, output, wlr_output);
             android_output_attach_window(output, window);
             ANativeWindow_release(window);  /* attach acquires its own ref */
         }
-        server->paused = false;
         LOGI_COMP("Compositor resumed — output attached");
     }
 
@@ -1306,8 +1336,17 @@ struct compositor_server *compositor_server_create(ANativeWindow *window,
     }
 
     /* ---- Renderer (GLES2 with pixman fallback) ---- */
+    const char *forced_renderer = getenv("WLR_RENDERER");
+    if (forced_renderer != NULL && strcmp(forced_renderer, "pixman") == 0) {
+        server->renderer = wlr_pixman_renderer_create();
+        if (server->renderer) {
+            wlr_log(WLR_INFO, "Using pixman renderer (requested by WLR_RENDERER)");
+        }
+    }
 #if WLR_HAS_GLES2_RENDERER
-    server->renderer = try_create_gles2_renderer();
+    if (!server->renderer) {
+        server->renderer = try_create_gles2_renderer();
+    }
 #endif
     if (!server->renderer) {
         wlr_log(WLR_INFO, "Using pixman renderer (GLES2 not available)");
