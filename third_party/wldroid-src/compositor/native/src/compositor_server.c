@@ -319,9 +319,13 @@ static void on_new_output(struct wl_listener *listener, void *data) {
     wlr_output_init_render(wlr_output, server->allocator, server->renderer);
     LOGI_COMP("Renderer initialized for output");
 
-    /* Add to the output layout (at automatic position). */
+    /* Keep the primary output manually anchored at (0,0). Auxiliary window
+     * outputs are also registered in the shared layout for xdg-output-v1;
+     * auto-configured outputs are placed to the right of every manual output,
+     * so an auto primary would be shifted off-screen when an aux window opens,
+     * leaving the resumed primary scene composited from an offset box. */
     struct wlr_output_layout_output *lo =
-        wlr_output_layout_add_auto(server->output_layout, wlr_output);
+        wlr_output_layout_add(server->output_layout, wlr_output, 0, 0);
 
     /* Create the scene output. */
     server->scene_output = wlr_scene_output_create(server->scene, wlr_output);

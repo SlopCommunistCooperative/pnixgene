@@ -3,10 +3,10 @@
   <groupId>nu.shel.wldroid</groupId>
   <artifactId>wldroid-compositor</artifactId>
   <versioning>
-    <latest>0.0.5-pnix12</latest>
-    <release>0.0.5-pnix12</release>
+    <latest>0.0.5-pnix13</latest>
+    <release>0.0.5-pnix13</release>
     <versions>
-      <version>0.0.5-pnix12</version>
+      <version>0.0.5-pnix13</version>
     </versions>
     <lastUpdated>20261221182500</lastUpdated>
   </versioning>

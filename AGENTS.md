@@ -70,7 +70,7 @@ scripts/                          Native/compositor/shim build scripts
 
 ### Display pipeline (WLDroid)
 
-- `third_party/wldroid-src` is the tracked compositor source; the Gradle dependency resolves from the local Maven repository `third_party/wldroid-maven`. Current compositor AAR version is `0.0.5-pnix11` (`gradle/libs.versions.toml`), built by `scripts/build-wldroid-aar.sh`.
+- `third_party/wldroid-src` is the tracked compositor source; the Gradle dependency resolves from the local Maven repository `third_party/wldroid-maven`. Current compositor AAR version is `0.0.5-pnix13` (`gradle/libs.versions.toml`), built by `scripts/build-wldroid-aar.sh`.
 - Never mutate an existing `0.0.5-pnixN` AAR in place after it has been committed. Rebuild with a new `pnixN` tag, update `gradle/libs.versions.toml`, refresh metadata/checksums, and remove the superseded AAR directory when appropriate.
 - `WaylandCompositorSurface` hosts a `SurfaceView`. The compositor prefers an Android GLES2 renderer and AHB zero-copy output with EGL acquire fences and SurfaceFlinger release fences; pixman/CPU is the fallback. Keep the AHB release path and fence handling intact when editing `android_output.c`.
 - `WaylandCompositorSurface` drives guest frame pacing from Android Choreographer VSync (`WaylandNative.notifyVsync`) and follows the active display refresh rate. Auxiliary outputs for secondary windows keep their own output timers so background guest windows can continue rendering.
