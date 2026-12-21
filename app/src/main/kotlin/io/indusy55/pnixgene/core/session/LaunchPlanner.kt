@@ -56,6 +56,7 @@ object LaunchIntents {
   const val EXTRA_ENV_ID = "io.indusy55.pnixgene.extra.ENV_ID"
   const val EXTRA_DESKTOP_ID = "io.indusy55.pnixgene.extra.DESKTOP_ID"
   const val EXTRA_SLOT = "io.indusy55.pnixgene.extra.WINDOW_SLOT"
+  const val EXTRA_DISPLAY_RESOLUTION = "io.indusy55.pnixgene.extra.DISPLAY_RESOLUTION"
   const val ACTION_LAUNCH_SHORTCUT = "io.indusy55.pnixgene.action.LAUNCH_SHORTCUT"
   const val EXTRA_SHORTCUT_ERROR = "io.indusy55.pnixgene.extra.SHORTCUT_ERROR"
 }

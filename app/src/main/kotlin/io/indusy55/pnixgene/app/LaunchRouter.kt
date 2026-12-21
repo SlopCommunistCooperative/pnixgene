@@ -31,6 +31,10 @@ class LaunchRouter(private val context: Context, private val graph: AppGraph) {
       .putExtra(LaunchIntents.EXTRA_ENV_ID, envId)
       .putExtra(LaunchIntents.EXTRA_DESKTOP_ID, desktopId)
       .putExtra(LaunchIntents.EXTRA_SLOT, WindowSlots.clamp(slot))
+      .putExtra(
+        LaunchIntents.EXTRA_DISPLAY_RESOLUTION,
+        graph.settingsStore.displayResolution.value.name,
+      )
 
   /** Starts a new Android window for [desktopId]; returns the allocated 1-based slot or null. */
   fun launchInNewWindow(envId: String, desktopId: String): Int? {

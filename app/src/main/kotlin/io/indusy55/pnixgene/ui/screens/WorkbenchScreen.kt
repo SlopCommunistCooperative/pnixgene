@@ -3,6 +3,7 @@ package io.indusy55.pnixgene.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +64,7 @@ import io.indusy55.pnixgene.app.WorkbenchViewModel
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.model.LaunchError
 import io.indusy55.pnixgene.core.model.PnixEnvironment
+import io.indusy55.pnixgene.ui.components.CompositorViewport
 import io.indusy55.pnixgene.ui.components.ErrorNotice
 import io.indusy55.pnixgene.ui.components.Eyebrow
 import io.indusy55.pnixgene.ui.components.MonogramBadge
@@ -163,7 +168,6 @@ fun WorkbenchScreen(
           prepared = ready,
           viewModel = viewModel,
           state = state,
-          onBack = onBack,
           onOpenApps = onOpenApps,
           modifier = modifier,
         )
@@ -294,7 +298,6 @@ private fun WorkbenchCompositorHost(
   prepared: PreparedCompositor,
   viewModel: WorkbenchViewModel,
   state: WorkbenchUiState,
-  onBack: () -> Unit,
   onOpenApps: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -302,9 +305,11 @@ private fun WorkbenchCompositorHost(
   val graph = remember(context) { (context.applicationContext as PnixgeneApp).graph }
   var drawerOpen by rememberSaveable { mutableStateOf(false) }
   var keyboardController by remember { mutableStateOf<CompositorKeyboardController?>(null) }
+  val displayResolution by graph.settingsStore.displayResolution.collectAsStateWithLifecycle()
   val surfaceState = rememberCompositorSurfaceState(prepared.config)
   val compositorState by surfaceState.compositorState.collectAsStateWithLifecycle()
   val clientCount by surfaceState.clientCount.collectAsStateWithLifecycle()
+  val keyboardVisible by surfaceState.isKeyboardVisible.collectAsStateWithLifecycle()
 
   LaunchedEffect(compositorState) {
     viewModel.onCompositorState(compositorState)
@@ -319,84 +324,52 @@ private fun WorkbenchCompositorHost(
   }
 
   Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-    CompositorSurface(
-      modifier = Modifier.fillMaxSize(),
-      config = prepared.config,
-      surfaceState = surfaceState,
-      onKeyboardControllerChange = { keyboardController = it },
-      showKeyboardFab = false,
-      enableViewportGestures = false,
-    )
+    val density = LocalDensity.current
+    CompositorViewport(resolution = displayResolution, modifier = Modifier.fillMaxSize()) {
+      CompositorSurface(
+        modifier = Modifier.fillMaxSize(),
+        config = prepared.config,
+        surfaceState = surfaceState,
+        onKeyboardControllerChange = { keyboardController = it },
+        showKeyboardFab = false,
+        enableViewportGestures = false,
+      )
+    }
 
-    // Translucent top bar overlay: back, active app, client count, keyboard and app drawer.
-    Row(
+    // Zero-visual-footprint edge gesture for the app switcher; no bar covers the guest app.
+    var edgeDrag by remember { mutableStateOf(0f) }
+    val edgeThreshold = with(density) { 48.dp.toPx() }
+    Box(
       modifier =
         Modifier
-          .align(Alignment.TopCenter)
-          .fillMaxWidth()
-          .statusBarsPadding()
-          .padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      RoundIconButton(
-        icon = PnixIcons.ArrowBack,
-        contentDescription = stringResource(R.string.cd_navigate_back),
-        onClick = onBack,
-        background = PnixColors.Ink.copy(alpha = 0.82f),
-      )
-      Spacer(Modifier.width(8.dp))
-      Surface(
-        modifier = Modifier.weight(1f),
-        shape = RoundedCornerShape(16.dp),
-        color = PnixColors.Ink.copy(alpha = 0.82f),
-        contentColor = PnixColors.Text,
-        border = BorderStroke(1.dp, PnixColors.Outline.copy(alpha = 0.75f)),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = state.activeAppName ?: stringResource(R.string.workbench_title),
-              style = MaterialTheme.typography.titleSmall,
-              color = PnixColors.Text,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+          .align(Alignment.CenterStart)
+          .fillMaxHeight()
+          .width(18.dp)
+          .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+              onDragStart = { edgeDrag = 0f },
+              onDragEnd = { edgeDrag = 0f },
+              onDragCancel = { edgeDrag = 0f },
+              onHorizontalDrag = { change, dragAmount ->
+                change.consume()
+                edgeDrag += dragAmount
+                if (edgeDrag >= edgeThreshold) {
+                  drawerOpen = true
+                  edgeDrag = 0f
+                }
+              },
             )
-            Text(
-              text =
-                stringResource(
-                  R.string.workbench_clients,
-                  maxOf(state.clientCount, clientCount),
-                ),
-              style = MonoSmallStyle,
-              color = PnixColors.Muted,
-              maxLines = 1,
-            )
-          }
-          StatusPill(
-            text = stringResource(R.string.badge_wayland),
-            color = PnixColors.Cyan,
-            icon = PnixIcons.Desktop,
-          )
-        }
-      }
-      Spacer(Modifier.width(8.dp))
+          },
+    )
+
+    if (!keyboardVisible) {
       RoundIconButton(
         icon = PnixIcons.Keyboard,
         contentDescription = stringResource(R.string.workbench_keyboard),
         onClick = { keyboardController?.toggle() },
         tint = PnixColors.Cyan,
         background = PnixColors.Ink.copy(alpha = 0.82f),
-      )
-      Spacer(Modifier.width(8.dp))
-      RoundIconButton(
-        icon = PnixIcons.Menu,
-        contentDescription = stringResource(R.string.workbench_open_drawer),
-        onClick = { drawerOpen = true },
-        tint = PnixColors.Mint,
-        background = PnixColors.Ink.copy(alpha = 0.82f),
+        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(12.dp),
       )
     }
 

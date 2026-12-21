@@ -12,6 +12,7 @@ import io.indusy55.pnixgene.core.environment.EnvironmentStore
 import io.indusy55.pnixgene.core.environment.RootfsBootstrap
 import io.indusy55.pnixgene.core.model.PnixEnvironment
 import io.indusy55.pnixgene.runtime.PnixRuntime
+import io.indusy55.pnixgene.terminal.TerminalSessionManager
 import java.io.File
 import java.security.SecureRandom
 
@@ -33,6 +34,7 @@ class AppGraph(val app: PnixgeneApp) {
     )
   val catalog = DesktopEntryCatalog()
   val runtime = PnixRuntime(app)
+  val terminalManager = TerminalSessionManager(runtime)
   val waylandBridge = WaylandBridgeFactory(app, runtime)
   val shortcutManager = DesktopShortcutManager(app)
   val launchRouter = LaunchRouter(app, this)

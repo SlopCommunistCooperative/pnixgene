@@ -256,7 +256,22 @@
 
     <!-- Terminal -->
     <string name="terminal_title">终端</string>
-    <string name="terminal_subtitle">通过 PnixRoot 在 Debian 内执行 bash -lc</string>
+    <string name="terminal_subtitle">通过 PnixRoot 在 Debian 内运行的交互式 PTY Shell</string>
+    <string name="terminal_starting_shell">正在启动交互式 Shell…</string>
+    <string name="terminal_shell_exited">Shell 已退出 · 退出码 %1$d</string>
+    <string name="terminal_restart">重启 Shell</string>
+    <string name="terminal_toggle_keyboard">显示键盘</string>
+    <string name="terminal_screen_copied">已复制终端屏幕</string>
+    <string name="terminal_key_esc">ESC</string>
+    <string name="terminal_key_ctrl">CTRL</string>
+    <string name="terminal_key_alt">ALT</string>
+    <string name="terminal_key_tab">TAB</string>
+    <string name="terminal_key_ctrl_c">^C</string>
+    <string name="terminal_key_home">HOME</string>
+    <string name="terminal_key_end">END</string>
+    <string name="terminal_key_pgup">PGUP</string>
+    <string name="terminal_key_pgdn">PGDN</string>
+    <string name="terminal_key_paste">粘贴</string>
     <string name="terminal_no_env_title">暂无可运行的环境</string>
     <string name="terminal_no_env_body">安装 Debian 13 后即可通过 PnixRoot 打开 root shell。</string>
     <string name="terminal_no_env_action">安装 Debian 13</string>
@@ -320,6 +335,10 @@
     <string name="settings_title">设置</string>
     <string name="settings_subtitle">窗口、Android 桥接与运行时详情</string>
     <string name="settings_launch_mode_title">启动模式</string>
+    <string name="settings_display_resolution_title">显示分辨率</string>
+    <string name="settings_display_resolution_body">GUI 应用内 Wayland/X11 桌面的逻辑分辨率。固定分辨率会按该尺寸渲染访客窗口，再等比缩放并留黑边适配 Android 窗口；自动则跟随窗口大小。</string>
+    <string name="settings_display_resolution_current">访客显示：%1$s</string>
+    <string name="display_resolution_auto">自动</string>
     <string name="settings_launch_mode_body">控制从应用目录、概览或固定快捷方式启动 guest 应用时的显示方式。</string>
     <string name="settings_mode_single_title">单应用模式</string>
     <string name="settings_mode_single_body">当前应用的所有窗口合成在同一个 Pnixgene Activity 中。启动另一个应用会替换当前会话。</string>

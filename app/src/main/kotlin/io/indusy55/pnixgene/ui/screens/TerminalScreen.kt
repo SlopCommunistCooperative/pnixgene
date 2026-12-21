@@ -2,8 +2,11 @@
 
 package io.indusy55.pnixgene.ui.screens
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,77 +26,149 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.indusy55.pnixgene.R
-import io.indusy55.pnixgene.app.TerminalEntry
-import io.indusy55.pnixgene.app.TerminalUiState
 import io.indusy55.pnixgene.core.model.PnixEnvironment
-import io.indusy55.pnixgene.ui.Samples
+import io.indusy55.pnixgene.terminal.TerminalKey
+import io.indusy55.pnixgene.terminal.TerminalSession
+import io.indusy55.pnixgene.terminal.TerminalSessionManager
+import io.indusy55.pnixgene.terminal.TerminalSessionState
+import io.indusy55.pnixgene.terminal.TerminalView
 import io.indusy55.pnixgene.ui.components.EmptyStateCard
 import io.indusy55.pnixgene.ui.components.PnixDivider
 import io.indusy55.pnixgene.ui.components.PnixIcons
 import io.indusy55.pnixgene.ui.components.PnixPillButton
 import io.indusy55.pnixgene.ui.components.RoundIconButton
-import io.indusy55.pnixgene.ui.components.ScreenHeader
-import io.indusy55.pnixgene.ui.components.StatusPill
-import io.indusy55.pnixgene.ui.launchErrorMessage
 import io.indusy55.pnixgene.ui.theme.MonoSmallStyle
 import io.indusy55.pnixgene.ui.theme.MonoStyle
 import io.indusy55.pnixgene.ui.theme.PnixColors
-import io.indusy55.pnixgene.ui.theme.PnixgeneTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private data class QuickCommand(val labelRes: Int, val commandRes: Int)
-
-private val quickCommands =
-  listOf(
-    QuickCommand(R.string.terminal_quick_os, R.string.terminal_cmd_os),
-    QuickCommand(R.string.terminal_quick_kernel, R.string.terminal_cmd_kernel),
-    QuickCommand(R.string.terminal_quick_disk, R.string.terminal_cmd_disk),
-    QuickCommand(R.string.terminal_quick_packages, R.string.terminal_cmd_packages),
-    QuickCommand(R.string.terminal_quick_id, R.string.terminal_cmd_id),
-  )
-
+/**
+ * Real interactive terminal backed by a PTY session and a VT100/xterm emulator. The shell keeps
+ * running while navigating away from this tab; switching environments reattaches their session.
+ */
 @Composable
 fun TerminalScreen(
   environments: List<PnixEnvironment>,
-  terminal: TerminalUiState,
+  selectedEnvId: String?,
+  terminalManager: TerminalSessionManager,
   onSelectEnvironment: (String) -> Unit,
-  onRunCommand: (String) -> Unit,
-  onStopCommand: () -> Unit,
-  onClear: () -> Unit,
   onInstall: () -> Unit,
+  onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var command by rememberSaveable { mutableStateOf("") }
-  val environment = environments.firstOrNull { it.id == terminal.envId } ?: environments.firstOrNull()
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val chosenEnv =
+    environments.firstOrNull { it.id == selectedEnvId } ?: environments.firstOrNull()
+
+  var session by remember { mutableStateOf(chosenEnv?.let { terminalManager.existing(it.id) }) }
+  var starting by remember { mutableStateOf(chosenEnv != null && session == null) }
+  var sessionError by remember { mutableStateOf<String?>(null) }
+  var terminalView by remember { mutableStateOf<TerminalView?>(null) }
+  val ctrlActive = remember { mutableStateOf(false) }
+  val altActive = remember { mutableStateOf(false) }
+
+  LaunchedEffect(chosenEnv?.id) {
+    val environment = chosenEnv ?: run {
+      session = null
+      starting = false
+      sessionError = null
+      return@LaunchedEffect
+    }
+    val existing = terminalManager.existing(environment.id)
+    if (existing != null) {
+      session = existing
+      sessionError = null
+      starting = false
+      return@LaunchedEffect
+    }
+    session = null
+    sessionError = null
+    starting = true
+    val created =
+      withContext(Dispatchers.IO) {
+        runCatching { terminalManager.ensureSession(environment) }
+      }
+    created
+      .onSuccess { started ->
+        session = started
+        sessionError = null
+      }
+      .onFailure { error ->
+        session = null
+        sessionError = error.message ?: error.javaClass.simpleName
+      }
+    starting = false
+  }
+
+  val stateFlow: StateFlow<TerminalSessionState?> =
+    remember(session) { session?.state ?: MutableStateFlow(null) }
+  val sessionState by stateFlow.collectAsStateWithLifecycle()
+
+  val restartShell: () -> Unit = {
+    val environment = chosenEnv
+    if (environment != null) {
+      scope.launch {
+        starting = true
+        sessionError = null
+        ctrlActive.value = false
+        altActive.value = false
+        terminalView?.clearModifiers()
+        val restarted =
+          withContext(Dispatchers.IO) {
+            runCatching { terminalManager.restartSession(environment) }
+          }
+        restarted
+          .onSuccess { started ->
+            session = started
+            sessionError = null
+          }
+          .onFailure { error ->
+            session = null
+            sessionError = error.message ?: error.javaClass.simpleName
+          }
+        starting = false
+      }
+    }
+  }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      terminalView?.bindSession(null)
+      terminalView = null
+    }
+  }
 
   Box(
     modifier =
@@ -101,35 +176,23 @@ fun TerminalScreen(
         .fillMaxSize()
         .background(PnixColors.Ink)
         .imePadding()
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+        .windowInsetsPadding(
+          WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+        ),
   ) {
-    Column(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .widthIn(max = 1080.dp)
-          .align(Alignment.TopCenter)
-          .padding(horizontal = 20.dp),
-    ) {
-      Spacer(Modifier.height(8.dp))
-      ScreenHeader(
-        title = stringResource(R.string.terminal_title),
-        subtitle = stringResource(R.string.terminal_subtitle),
-        trailing = {
-          RoundIconButton(
-            icon = PnixIcons.Delete,
-            contentDescription = stringResource(R.string.terminal_clear_scrollback),
-            onClick = onClear,
-            enabled = !terminal.running && terminal.entries.isNotEmpty(),
-          )
-        },
+    Column(modifier = Modifier.fillMaxSize()) {
+      TerminalTopBar(
+        environment = chosenEnv,
+        state = sessionState,
+        starting = starting,
+        onBack = onBack,
+        onRestart = restartShell,
+        restartEnabled = chosenEnv != null && !starting,
+        onKeyboard = { terminalView?.focusAndShowKeyboard() },
       )
 
-      if (environment == null) {
-        Spacer(Modifier.height(20.dp))
-        Column(
-          modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-        ) {
+      if (chosenEnv == null) {
+        Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
           EmptyStateCard(
             icon = PnixIcons.Terminal,
             title = stringResource(R.string.terminal_no_env_title),
@@ -138,253 +201,281 @@ fun TerminalScreen(
             onAction = onInstall,
           )
         }
-      } else {
-        if (environments.size > 1) {
-          Spacer(Modifier.height(14.dp))
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            environments.forEach { env ->
-              PnixPillButton(
-                text = env.name,
-                onClick = { onSelectEnvironment(env.id) },
-                selected = env.id == environment.id,
-                icon = if (env.id == environment.id) PnixIcons.Check else null,
-              )
-            }
+        return@Column
+      }
+
+      if (environments.size > 1) {
+        FlowRow(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          environments.forEach { env ->
+            PnixPillButton(
+              text = env.name,
+              onClick = { onSelectEnvironment(env.id) },
+              selected = env.id == chosenEnv.id,
+              icon = if (env.id == chosenEnv.id) PnixIcons.Check else null,
+            )
           }
         }
-        Spacer(Modifier.height(14.dp))
+      }
 
+      Box(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+      ) {
         Surface(
-          modifier = Modifier.fillMaxWidth().weight(1f),
-          shape = RoundedCornerShape(22.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerLowest,
+          modifier = Modifier.fillMaxSize(),
+          shape = RoundedCornerShape(14.dp),
+          color = androidx.compose.ui.graphics.Color(0xFF0B1014),
           contentColor = PnixColors.Text,
           border = BorderStroke(1.dp, PnixColors.Outline),
         ) {
-          Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .background(PnixColors.Surface)
-                  .padding(horizontal = 14.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(9.dp).background(PnixColors.Coral, CircleShape))
-                Box(Modifier.size(9.dp).background(PnixColors.Amber, CircleShape))
-                Box(Modifier.size(9.dp).background(PnixColors.Mint, CircleShape))
-              }
-              Spacer(Modifier.width(12.dp))
-              Text(
-                text = "root@${environment.id}",
-                style = MonoSmallStyle,
-                color = PnixColors.Mint,
-                modifier = Modifier.weight(1f),
-              )
-              StatusPill(
-                text =
-                  stringResource(
-                    if (terminal.running) R.string.terminal_running_indicator
-                    else R.string.terminal_idle_indicator,
-                    environment.name,
-                  ),
-                color = if (terminal.running) PnixColors.Amber else PnixColors.Mint,
-              )
-            }
-            PnixDivider(color = PnixColors.Outline)
-            val scrollState = rememberScrollState()
-            LaunchedEffect(terminal.entries.size) {
-              scrollState.animateScrollTo(scrollState.maxValue)
-            }
-            Column(
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .fillMaxWidth()
-                  .verticalScroll(scrollState)
-                  .padding(horizontal = 14.dp, vertical = 12.dp),
-              verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-              val entries =
-                terminal.entries.ifEmpty {
-                  listOf(TerminalEntry.Welcome(environment.name))
+          Box(modifier = Modifier.fillMaxSize()) {
+            when {
+              starting -> {
+                Row(
+                  modifier = Modifier.align(Alignment.Center),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                  Text(
+                    text = stringResource(R.string.terminal_starting_shell),
+                    style = MonoSmallStyle,
+                    color = PnixColors.Muted,
+                  )
                 }
-              entries.forEach { entry -> TerminalEntryRow(entry) }
-              if (terminal.running) {
-                Text(
-                  text = "▍ ${terminal.activeCommand.orEmpty()}",
+              }
+              sessionError != null -> {
+                androidx.compose.material3.Text(
+                  text = sessionError.orEmpty(),
                   style = MonoSmallStyle,
-                  color = PnixColors.Faint,
+                  color = PnixColors.Coral,
+                  modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                )
+              }
+              session != null -> {
+                val activeSession = session
+                AndroidView(
+                  factory = { ctx ->
+                    TerminalView(ctx).also { view ->
+                      view.onModifiersChanged = { ctrl, alt ->
+                        ctrlActive.value = ctrl
+                        altActive.value = alt
+                      }
+                      terminalView = view
+                      view.bindSession(activeSession)
+                    }
+                  },
+                  update = { view -> view.bindSession(activeSession) },
+                  modifier = Modifier.fillMaxSize(),
                 )
               }
             }
-            PnixDivider(color = PnixColors.Outline)
-            LazyRow(
-              modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow),
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              items(quickCommands, key = { it.commandRes }) { quick ->
-                val commandText = stringResource(quick.commandRes)
-                PnixPillButton(
-                  text = stringResource(quick.labelRes),
-                  onClick = { onRunCommand(commandText) },
-                  enabled = !terminal.running,
-                )
-              }
-            }
-            PnixDivider(color = PnixColors.Outline)
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
+
+            val exited = sessionState
+            if (session != null && exited != null && !exited.running && exited.error == null) {
               Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                color = PnixColors.Surface,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = PnixColors.Surface.copy(alpha = 0.94f),
+                contentColor = PnixColors.Text,
                 border = BorderStroke(1.dp, PnixColors.OutlineSoft),
               ) {
                 Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                   verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                   Text(
-                    text = "$",
-                    style = MonoStyle,
-                    color = PnixColors.Mint,
+                    text =
+                      stringResource(
+                        R.string.terminal_shell_exited,
+                        exited.exitCode ?: -1,
+                      ),
+                    style = MonoSmallStyle,
+                    color = PnixColors.Muted,
                   )
-                  Spacer(Modifier.width(8.dp))
-                  Box(modifier = Modifier.weight(1f)) {
-                    if (command.isEmpty()) {
-                      Text(
-                        text = stringResource(R.string.terminal_placeholder),
-                        style = MonoSmallStyle,
-                        color = PnixColors.Faint,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                      )
-                    }
-                    BasicTextField(
-                      value = command,
-                      onValueChange = { command = it },
-                      enabled = !terminal.running,
-                      singleLine = true,
-                      textStyle = MonoStyle.copy(color = PnixColors.Text),
-                      cursorBrush = SolidColor(PnixColors.Mint),
-                      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                      keyboardActions =
-                        KeyboardActions(
-                          onSend = {
-                            val trimmed = command.trim()
-                            if (trimmed.isNotEmpty() && !terminal.running) {
-                              onRunCommand(trimmed)
-                              command = ""
-                            }
-                          },
-                        ),
-                      modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    )
-                  }
+                  Text(
+                    text = stringResource(R.string.terminal_restart),
+                    style = MonoSmallStyle,
+                    color = PnixColors.Mint,
+                    fontWeight = FontWeight.Medium,
+                    modifier =
+                      Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { restartShell() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                  )
                 }
-              }
-              Spacer(Modifier.width(10.dp))
-              if (terminal.running) {
-                RoundIconButton(
-                  icon = PnixIcons.Stop,
-                  contentDescription = stringResource(R.string.action_stop),
-                  onClick = onStopCommand,
-                  tint = PnixColors.Coral,
-                  background = PnixColors.Coral.copy(alpha = 0.14f),
-                )
-              } else {
-                RoundIconButton(
-                  icon = PnixIcons.Play,
-                  contentDescription = stringResource(R.string.action_run),
-                  onClick = {
-                    val trimmed = command.trim()
-                    if (trimmed.isNotEmpty()) {
-                      onRunCommand(trimmed)
-                      command = ""
-                    }
-                  },
-                  tint = PnixColors.Mint,
-                  background = PnixColors.Mint.copy(alpha = 0.13f),
-                )
               }
             }
           }
         }
-        Spacer(Modifier.height(14.dp))
       }
+
+      PnixDivider(color = PnixColors.Outline)
+      ExtraKeysBar(
+        view = terminalView,
+        ctrlActive = ctrlActive.value,
+        altActive = altActive.value,
+        onPaste = { pasteClipboard(context, terminalView) },
+      )
     }
   }
 }
 
 @Composable
-private fun TerminalEntryRow(entry: TerminalEntry) {
-  val context = LocalContext.current
-  when (entry) {
-    is TerminalEntry.Welcome ->
+private fun TerminalTopBar(
+  environment: PnixEnvironment?,
+  state: TerminalSessionState?,
+  starting: Boolean,
+  onBack: () -> Unit,
+  onRestart: () -> Unit,
+  restartEnabled: Boolean,
+  onKeyboard: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    RoundIconButton(
+      icon = PnixIcons.ArrowBack,
+      contentDescription = stringResource(R.string.cd_navigate_back),
+      onClick = onBack,
+    )
+    Spacer(Modifier.width(10.dp))
+    Column(modifier = Modifier.weight(1f)) {
+      val title =
+        state?.title?.takeIf { it.isNotBlank() }
+          ?: stringResource(R.string.terminal_title)
       Text(
-        text = stringResource(R.string.terminal_welcome, entry.envName),
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = PnixColors.Text,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      val subtitle =
+        when {
+          environment == null -> stringResource(R.string.terminal_subtitle)
+          starting -> stringResource(R.string.terminal_starting_shell)
+          state?.running == true -> "${environment.name} · ${state.columns}×${state.rows}"
+          state?.exitCode != null -> stringResource(R.string.terminal_shell_exited, state.exitCode)
+          else -> environment.name
+        }
+      Text(
+        text = subtitle,
         style = MonoSmallStyle,
         color = PnixColors.Muted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
-    is TerminalEntry.Command ->
-      Text(
-        text = stringResource(R.string.terminal_started, entry.text),
-        style = MonoStyle,
-        color = PnixColors.Mint,
-      )
-    is TerminalEntry.Output ->
-      Text(
-        text = entry.text,
-        style = MonoSmallStyle,
-        color = PnixColors.Text.copy(alpha = 0.90f),
-      )
-    is TerminalEntry.Exit ->
-      Text(
-        text = stringResource(R.string.terminal_exit_code, entry.code),
-        style = MonoSmallStyle,
-        color = if (entry.code == 0) PnixColors.Muted else PnixColors.Amber,
-      )
-    is TerminalEntry.Failure ->
-      Text(
-        text = stringResource(R.string.terminal_process_error, launchErrorMessage(context, entry.error)),
-        style = MonoSmallStyle,
-        color = PnixColors.Coral,
-      )
+    }
+    RoundIconButton(
+      icon = PnixIcons.Refresh,
+      contentDescription = stringResource(R.string.terminal_restart),
+      onClick = onRestart,
+      enabled = restartEnabled,
+      tint = PnixColors.Mint,
+      background = PnixColors.Mint.copy(alpha = 0.12f),
+    )
+    Spacer(Modifier.width(8.dp))
+    RoundIconButton(
+      icon = PnixIcons.Keyboard,
+      contentDescription = stringResource(R.string.terminal_toggle_keyboard),
+      onClick = onKeyboard,
+      tint = PnixColors.Cyan,
+      background = PnixColors.Cyan.copy(alpha = 0.12f),
+    )
   }
 }
 
-@Preview(name = "Phone", widthDp = 412, heightDp = 900, showBackground = true)
-@Preview(name = "Tablet", widthDp = 1100, heightDp = 820, showBackground = true)
+private data class ExtraKey(
+  val label: String,
+  val key: TerminalKey?,
+  val modifier: Boolean = false,
+  val altModifier: Boolean = false,
+  val ctrlC: Boolean = false,
+  val paste: Boolean = false,
+)
+
 @Composable
-private fun TerminalScreenPreview() {
-  PnixgeneTheme(darkTheme = true, dynamicColor = false) {
-    TerminalScreen(
-      environments = listOf(Samples.environment),
-      terminal =
-        TerminalUiState(
-          envId = Samples.environment.id,
-          entries =
-            listOf(
-              TerminalEntry.Welcome(Samples.environment.name),
-              TerminalEntry.Command("cat /etc/os-release"),
-              TerminalEntry.Output("PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\""),
-              TerminalEntry.Output("VERSION_CODENAME=trixie"),
-              TerminalEntry.Output("VERSION_ID=\"13\""),
-              TerminalEntry.Exit(0),
-            ),
-        ),
-      onSelectEnvironment = {},
-      onRunCommand = {},
-      onStopCommand = {},
-      onClear = {},
-      onInstall = {},
+private fun ExtraKeysBar(
+  view: TerminalView?,
+  ctrlActive: Boolean,
+  altActive: Boolean,
+  onPaste: () -> Unit,
+) {
+  val keys =
+    listOf(
+      ExtraKey(stringResource(R.string.terminal_key_esc), TerminalKey.ESC),
+      ExtraKey(stringResource(R.string.terminal_key_ctrl), null, modifier = true),
+      ExtraKey(stringResource(R.string.terminal_key_alt), null, altModifier = true),
+      ExtraKey(stringResource(R.string.terminal_key_tab), TerminalKey.TAB),
+      ExtraKey(stringResource(R.string.terminal_key_ctrl_c), null, ctrlC = true),
+      ExtraKey("↑", TerminalKey.UP),
+      ExtraKey("↓", TerminalKey.DOWN),
+      ExtraKey("←", TerminalKey.LEFT),
+      ExtraKey("→", TerminalKey.RIGHT),
+      ExtraKey(stringResource(R.string.terminal_key_home), TerminalKey.HOME),
+      ExtraKey(stringResource(R.string.terminal_key_end), TerminalKey.END),
+      ExtraKey(stringResource(R.string.terminal_key_pgup), TerminalKey.PAGE_UP),
+      ExtraKey(stringResource(R.string.terminal_key_pgdn), TerminalKey.PAGE_DOWN),
+      ExtraKey(stringResource(R.string.terminal_key_paste), null, paste = true),
     )
+  LazyRow(
+    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow),
+    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    items(keys, key = { it.label + it.key?.name }) { item ->
+      val active =
+        (item.modifier && ctrlActive) || (item.altModifier && altActive)
+      Surface(
+        shape = RoundedCornerShape(7.dp),
+        color = if (active) PnixColors.Mint.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (active) PnixColors.Mint else PnixColors.Text,
+        border = BorderStroke(1.dp, if (active) PnixColors.Mint.copy(alpha = 0.55f) else PnixColors.OutlineSoft),
+        modifier =
+          Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .clickable(enabled = view != null) {
+              if (item.modifier) {
+                view?.toggleCtrl()
+              } else if (item.altModifier) {
+                view?.toggleAlt()
+              } else if (item.ctrlC) {
+                view?.sendCtrlC()
+              } else if (item.paste) {
+                onPaste()
+              } else if (item.key != null) {
+                view?.sendExtraKey(item.key)
+              }
+            },
+      ) {
+        Text(
+          text = item.label,
+          style = MonoSmallStyle,
+          fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          maxLines = 1,
+        )
+      }
+    }
   }
+}
+
+private fun pasteClipboard(context: Context, view: TerminalView?) {
+  if (view == null) return
+  val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+  val clip = clipboard.primaryClip ?: return
+  if (clip.itemCount <= 0) return
+  val text = clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+  if (text.isNotEmpty()) view.pasteText(text)
 }

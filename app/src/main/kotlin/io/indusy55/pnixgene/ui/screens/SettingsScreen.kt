@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.indusy55.pnixgene.R
 import io.indusy55.pnixgene.bridge.BridgeStatus
+import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.core.model.PnixVersions
 import io.indusy55.pnixgene.ui.components.MonoLabel
@@ -56,9 +59,12 @@ import io.indusy55.pnixgene.ui.theme.MonoSmallStyle
 import io.indusy55.pnixgene.ui.theme.PnixColors
 import io.indusy55.pnixgene.ui.theme.PnixgeneTheme
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
   launchMode: LaunchMode,
+  displayResolution: DisplayResolution = DisplayResolution.AUTO,
+  onSetDisplayResolution: (DisplayResolution) -> Unit = {},
   audioEnabled: Boolean,
   audioStatus: BridgeStatus,
   micGranted: Boolean,
@@ -120,6 +126,42 @@ fun SettingsScreen(
           body = stringResource(R.string.settings_mode_multi_body),
           selected = launchMode == LaunchMode.MULTI_WINDOW,
           onClick = { onSetLaunchMode(LaunchMode.MULTI_WINDOW) },
+        )
+      }
+
+      Spacer(Modifier.height(16.dp))
+      PnixCard(modifier = Modifier.fillMaxWidth()) {
+        SettingHeader(
+          icon = PnixIcons.Desktop,
+          color = PnixColors.Cyan,
+          title = stringResource(R.string.settings_display_resolution_title),
+          body = stringResource(R.string.settings_display_resolution_body),
+        )
+        Spacer(Modifier.height(14.dp))
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          DisplayResolution.entries.forEach { resolution ->
+            PnixPillButton(
+              text =
+                if (resolution.isAuto) stringResource(R.string.display_resolution_auto)
+                else resolution.label,
+              onClick = { onSetDisplayResolution(resolution) },
+              selected = displayResolution == resolution,
+            )
+          }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text =
+            stringResource(
+              R.string.settings_display_resolution_current,
+              if (displayResolution.isAuto) stringResource(R.string.display_resolution_auto)
+              else displayResolution.label,
+            ),
+          style = MonoSmallStyle,
+          color = PnixColors.Muted,
         )
       }
 

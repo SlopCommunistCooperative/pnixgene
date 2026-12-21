@@ -96,17 +96,18 @@ fun PnixgeneApp(vm: MainViewModel) {
   val installError by vm.installError.collectAsStateWithLifecycle()
   val launchMode by vm.launchMode.collectAsStateWithLifecycle()
   val audioEnabled by vm.audioEnabled.collectAsStateWithLifecycle()
+  val displayResolution by vm.displayResolution.collectAsStateWithLifecycle()
   val bridgeStatus by vm.bridgeStatus.collectAsStateWithLifecycle()
   val catalog by vm.catalogState.collectAsStateWithLifecycle()
   val healthReports by vm.healthReports.collectAsStateWithLifecycle()
-  val terminal by vm.terminalState.collectAsStateWithLifecycle()
+  val terminalEnvId by vm.terminalEnvId.collectAsStateWithLifecycle()
   val packageTask by vm.packageTaskState.collectAsStateWithLifecycle()
   val launchRequest by vm.launchRequest.collectAsStateWithLifecycle()
 
   val currentKey = backStack.lastOrNull()
   val topLevelKeys = remember { topLevelDestinations.mapTo(mutableSetOf()) { it.key } }
   val selectedTop = backStack.firstOrNull { it in topLevelKeys } ?: OverviewKey
-  val showChrome = currentKey !is WorkbenchKey
+  val showChrome = currentKey !is WorkbenchKey && currentKey !is TerminalKey
 
   fun showMessage(text: String) {
     scope.launch {
@@ -289,18 +290,19 @@ fun PnixgeneApp(vm: MainViewModel) {
     entry<TerminalKey> {
       TerminalScreen(
         environments = environments,
-        terminal = terminal,
+        selectedEnvId = terminalEnvId,
+        terminalManager = vm.terminalManager,
         onSelectEnvironment = vm::selectTerminalEnvironment,
-        onRunCommand = vm::runTerminalCommand,
-        onStopCommand = vm::stopTerminalCommand,
-        onClear = vm::clearTerminal,
         onInstall = { navigateTopLevel(EnvironmentsKey) },
+        onBack = { navigateTopLevel(OverviewKey) },
       )
     }
 
     entry<SettingsKey> {
       SettingsScreen(
         launchMode = launchMode,
+        displayResolution = displayResolution,
+        onSetDisplayResolution = vm::setDisplayResolution,
         audioEnabled = audioEnabled,
         audioStatus = bridgeStatus,
         micGranted = micGranted,

@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.indusy55.pnixgene.app.AppWindowViewModel
 import io.indusy55.pnixgene.bridge.BridgeService
+import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.session.LaunchIntents
 import io.indusy55.pnixgene.ui.screens.AppWindowScreen
 import io.indusy55.pnixgene.ui.theme.PnixgeneTheme
@@ -29,6 +30,7 @@ open class AppWindowActivity : ComponentActivity() {
   protected open val slotNumber: Int = 1
 
   private val requestedTarget = MutableStateFlow<Pair<String, String>?>(null)
+  private val requestedResolution = MutableStateFlow(DisplayResolution.AUTO)
 
   private var bridgeBound = false
   private val bridgeConnection =
@@ -42,11 +44,13 @@ open class AppWindowActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     requestedTarget.value = intent.extractTarget()
+    requestedResolution.value = intent.extractResolution()
     setContent {
       PnixgeneTheme {
         val vm: AppWindowViewModel = viewModel { AppWindowViewModel(application) }
         val state by vm.state.collectAsStateWithLifecycle()
         val target by requestedTarget.collectAsStateWithLifecycle()
+        val resolution by requestedResolution.collectAsStateWithLifecycle()
         LaunchedEffect(target) {
           target?.let { (envId, desktopId) -> vm.open(envId, desktopId) }
         }
@@ -57,6 +61,7 @@ open class AppWindowActivity : ComponentActivity() {
           slotNumber = slotNumber,
           viewModel = vm,
           state = state,
+          resolution = resolution,
           onClose = { finish() },
         )
       }
@@ -67,6 +72,7 @@ open class AppWindowActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     intent.extractTarget()?.let { requestedTarget.value = it }
+    requestedResolution.value = intent.extractResolution()
   }
 
   override fun onStart() {
@@ -92,6 +98,9 @@ open class AppWindowActivity : ComponentActivity() {
     val desktopId = getStringExtra(LaunchIntents.EXTRA_DESKTOP_ID)?.takeIf { it.isNotBlank() } ?: return null
     return envId to desktopId
   }
+
+  private fun Intent.extractResolution(): DisplayResolution =
+    DisplayResolution.fromStored(getStringExtra(LaunchIntents.EXTRA_DISPLAY_RESOLUTION))
 }
 
 class WindowSlot1Activity : AppWindowActivity() {

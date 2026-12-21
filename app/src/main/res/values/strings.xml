@@ -256,7 +256,22 @@
 
     <!-- Terminal -->
     <string name="terminal_title">Terminal</string>
-    <string name="terminal_subtitle">bash -lc inside Debian through PnixRoot</string>
+    <string name="terminal_subtitle">Interactive PTY shell inside Debian through PnixRoot</string>
+    <string name="terminal_starting_shell">Starting interactive shell…</string>
+    <string name="terminal_shell_exited">Shell exited · code %1$d</string>
+    <string name="terminal_restart">Restart shell</string>
+    <string name="terminal_toggle_keyboard">Show keyboard</string>
+    <string name="terminal_screen_copied">Terminal screen copied</string>
+    <string name="terminal_key_esc">ESC</string>
+    <string name="terminal_key_ctrl">CTRL</string>
+    <string name="terminal_key_alt">ALT</string>
+    <string name="terminal_key_tab">TAB</string>
+    <string name="terminal_key_ctrl_c">^C</string>
+    <string name="terminal_key_home">HOME</string>
+    <string name="terminal_key_end">END</string>
+    <string name="terminal_key_pgup">PGUP</string>
+    <string name="terminal_key_pgdn">PGDN</string>
+    <string name="terminal_key_paste">PASTE</string>
     <string name="terminal_no_env_title">Nothing to run yet</string>
     <string name="terminal_no_env_body">Install Debian 13 to open a root shell through PnixRoot.</string>
     <string name="terminal_no_env_action">Install Debian 13</string>
@@ -320,6 +335,10 @@
     <string name="settings_title">Settings</string>
     <string name="settings_subtitle">Windows, Android bridges and runtime details</string>
     <string name="settings_launch_mode_title">Launch mode</string>
+    <string name="settings_display_resolution_title">Display resolution</string>
+    <string name="settings_display_resolution_body">Logical resolution of the Wayland/X11 desktop inside GUI apps. Fixed resolutions keep guest windows sharp at that size and are scaled with letterboxing to fit the Android window; Auto follows the window size.</string>
+    <string name="settings_display_resolution_current">Guest display: %1$s</string>
+    <string name="display_resolution_auto">Auto</string>
     <string name="settings_launch_mode_body">Controls where guest apps appear when launched from the catalog, dashboard or pinned shortcuts.</string>
     <string name="settings_mode_single_title">Single-app mode</string>
     <string name="settings_mode_single_body">All windows of the active app are composited inside one Pnixgene Activity. Launching another app replaces the current session.</string>

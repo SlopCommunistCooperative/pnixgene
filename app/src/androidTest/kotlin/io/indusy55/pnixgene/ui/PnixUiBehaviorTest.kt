@@ -16,10 +16,11 @@ import io.indusy55.pnixgene.PnixgeneApp
 import io.indusy55.pnixgene.R
 import io.indusy55.pnixgene.app.CatalogUiState
 import io.indusy55.pnixgene.app.MainViewModel
-import io.indusy55.pnixgene.app.TerminalEntry
-import io.indusy55.pnixgene.app.TerminalUiState
 import io.indusy55.pnixgene.bridge.BridgeStatus
+import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.LaunchMode
+import io.indusy55.pnixgene.runtime.PnixRuntime
+import io.indusy55.pnixgene.terminal.TerminalSessionManager
 import io.indusy55.pnixgene.ui.screens.AppDetailScreen
 import io.indusy55.pnixgene.ui.screens.AppsScreen
 import io.indusy55.pnixgene.ui.screens.SettingsScreen
@@ -40,11 +41,14 @@ class PnixUiBehaviorTest {
   @Test
   fun settingsScreenForwardsLaunchModeAndAudioToggle() {
     val modeChanges = mutableListOf<LaunchMode>()
+    val resolutionChanges = mutableListOf<DisplayResolution>()
     val audioChanges = mutableListOf<Boolean>()
     composeRule.setContent {
       PnixgeneTheme(darkTheme = true, dynamicColor = false) {
         SettingsScreen(
           launchMode = LaunchMode.MULTI_WINDOW,
+          displayResolution = DisplayResolution.AUTO,
+          onSetDisplayResolution = { resolutionChanges += it },
           audioEnabled = false,
           audioStatus = BridgeStatus(),
           micGranted = false,
@@ -62,10 +66,15 @@ class PnixUiBehaviorTest {
       .onNodeWithText(context.getString(R.string.settings_mode_single_title))
       .performScrollTo()
       .performClick()
+    composeRule
+      .onNodeWithText(DisplayResolution.FHD.label)
+      .performScrollTo()
+      .performClick()
     composeRule.onNode(isToggleable()).performScrollTo().performClick()
 
     composeRule.runOnIdle {
       assertEquals(listOf(LaunchMode.SINGLE_APP), modeChanges)
+      assertEquals(listOf(DisplayResolution.FHD), resolutionChanges)
       assertEquals(listOf(true), audioChanges)
     }
   }
@@ -143,34 +152,24 @@ class PnixUiBehaviorTest {
   }
 
   @Test
-  fun terminalScreenSubmitsTypedCommand() {
-    val commands = mutableListOf<String>()
+  fun terminalScreenWithoutEnvironmentOffersInstall() {
+    var installs = 0
     composeRule.setContent {
       PnixgeneTheme(darkTheme = true, dynamicColor = false) {
         TerminalScreen(
-          environments = listOf(Samples.environment),
-          terminal =
-            TerminalUiState(
-              envId = Samples.environment.id,
-              entries = listOf(TerminalEntry.Welcome(Samples.environment.name)),
-            ),
+          environments = emptyList(),
+          selectedEnvId = null,
+          terminalManager = TerminalSessionManager(PnixRuntime(context)),
           onSelectEnvironment = {},
-          onRunCommand = { commands += it },
-          onStopCommand = {},
-          onClear = {},
-          onInstall = {},
+          onInstall = { installs++ },
+          onBack = {},
         )
       }
     }
 
-    composeRule.onNode(hasSetTextAction()).performTextInput("cat /etc/os-release")
-    composeRule
-      .onNodeWithContentDescription(context.getString(R.string.action_run))
-      .performClick()
-
-    composeRule.runOnIdle {
-      assertEquals(listOf("cat /etc/os-release"), commands)
-    }
+    composeRule.onNodeWithText(context.getString(R.string.terminal_title)).assertIsDisplayed()
+    composeRule.onNodeWithText(context.getString(R.string.terminal_no_env_action)).performClick()
+    composeRule.runOnIdle { assertEquals(1, installs) }
   }
 
   @Test

@@ -45,7 +45,9 @@ import io.indusy55.pnixgene.app.AppWindowViewModel
 import io.indusy55.pnixgene.app.PreparedCompositor
 import io.indusy55.pnixgene.app.WaylandNative
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
+import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.PnixEnvironment
+import io.indusy55.pnixgene.ui.components.CompositorViewport
 import io.indusy55.pnixgene.ui.components.ErrorNotice
 import io.indusy55.pnixgene.ui.components.Eyebrow
 import io.indusy55.pnixgene.ui.components.PnixCard
@@ -75,6 +77,7 @@ fun AppWindowScreen(
   slotNumber: Int,
   viewModel: AppWindowViewModel,
   state: AppWindowUiState,
+  resolution: DisplayResolution = DisplayResolution.AUTO,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -171,6 +174,7 @@ fun AppWindowScreen(
             entry = entry,
             viewModel = viewModel,
             state = state,
+            resolution = resolution,
             onClose = onClose,
           )
         }
@@ -282,6 +286,7 @@ private fun AppWindowCompositorHost(
   entry: DesktopEntry,
   viewModel: AppWindowViewModel,
   state: AppWindowUiState,
+  resolution: DisplayResolution,
   onClose: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -290,6 +295,7 @@ private fun AppWindowCompositorHost(
   val surfaceState = rememberCompositorSurfaceState(prepared.config)
   val compositorState by surfaceState.compositorState.collectAsStateWithLifecycle()
   val clientCount by surfaceState.clientCount.collectAsStateWithLifecycle()
+  val keyboardVisible by surfaceState.isKeyboardVisible.collectAsStateWithLifecycle()
   val sessionToken = remember(prepared) { System.nanoTime() }
 
   LaunchedEffect(compositorState) {
@@ -301,70 +307,25 @@ private fun AppWindowCompositorHost(
   }
 
   Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-    CompositorSurface(
-      modifier = Modifier.fillMaxSize(),
-      config = prepared.config,
-      surfaceState = surfaceState,
-      onKeyboardControllerChange = { keyboardController = it },
-      showKeyboardFab = false,
-      enableViewportGestures = false,
-    )
-
-    Row(
-      modifier =
-        Modifier
-          .align(Alignment.TopCenter)
-          .fillMaxWidth()
-          .statusBarsPadding()
-          .padding(horizontal = 10.dp, vertical = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      RoundIconButton(
-        icon = PnixIcons.Close,
-        contentDescription = stringResource(R.string.window_close),
-        onClick = onClose,
-        tint = PnixColors.Coral,
-        background = PnixColors.Ink.copy(alpha = 0.82f),
+    CompositorViewport(resolution = resolution, modifier = Modifier.fillMaxSize()) {
+      CompositorSurface(
+        modifier = Modifier.fillMaxSize(),
+        config = prepared.config,
+        surfaceState = surfaceState,
+        onKeyboardControllerChange = { keyboardController = it },
+        showKeyboardFab = false,
+        enableViewportGestures = false,
       )
-      Spacer(Modifier.width(8.dp))
-      Surface(
-        modifier = Modifier.weight(1f),
-        shape = RoundedCornerShape(16.dp),
-        color = PnixColors.Ink.copy(alpha = 0.82f),
-        contentColor = PnixColors.Text,
-        border = BorderStroke(1.dp, PnixColors.Outline.copy(alpha = 0.75f)),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = entry.name,
-              style = MaterialTheme.typography.titleSmall,
-              color = PnixColors.Text,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text =
-                stringResource(R.string.window_slot_badge, slotNumber) +
-                  " · " +
-                  stringResource(R.string.workbench_clients, clientCount),
-              style = MonoSmallStyle,
-              color = PnixColors.Muted,
-              maxLines = 1,
-            )
-          }
-        }
-      }
-      Spacer(Modifier.width(8.dp))
+    }
+
+    if (!keyboardVisible) {
       RoundIconButton(
         icon = PnixIcons.Keyboard,
         contentDescription = stringResource(R.string.window_keyboard),
         onClick = { keyboardController?.toggle() },
         tint = PnixColors.Cyan,
         background = PnixColors.Ink.copy(alpha = 0.82f),
+        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(12.dp),
       )
     }
 

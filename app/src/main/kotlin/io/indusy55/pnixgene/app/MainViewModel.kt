@@ -10,6 +10,7 @@ import io.indusy55.pnixgene.core.doctor.EnvironmentDoctor
 import io.indusy55.pnixgene.core.doctor.EnvironmentRepairer
 import io.indusy55.pnixgene.core.environment.BootstrapConfig
 import io.indusy55.pnixgene.core.environment.RootfsBootstrap
+import io.indusy55.pnixgene.core.model.DisplayResolution
 import io.indusy55.pnixgene.core.model.HealthCheckId
 import io.indusy55.pnixgene.core.model.HealthReport
 import io.indusy55.pnixgene.core.model.InstallErrorCode
@@ -20,6 +21,7 @@ import io.indusy55.pnixgene.core.model.LxcDebian13
 import io.indusy55.pnixgene.core.model.PnixEnvironment
 import io.indusy55.pnixgene.core.runtime.ProotCommandBuilder
 import io.indusy55.pnixgene.bridge.BridgeStatus
+import io.indusy55.pnixgene.terminal.TerminalSessionManager
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -33,25 +35,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-sealed interface TerminalEntry {
-  data class Welcome(val envName: String) : TerminalEntry
-
-  data class Command(val text: String) : TerminalEntry
-
-  data class Output(val text: String) : TerminalEntry
-
-  data class Exit(val code: Int) : TerminalEntry
-
-  data class Failure(val error: LaunchError) : TerminalEntry
-}
-
-data class TerminalUiState(
-  val envId: String? = null,
-  val entries: List<TerminalEntry> = emptyList(),
-  val running: Boolean = false,
-  val activeCommand: String? = null,
-)
 
 data class CatalogUiState(
   val envId: String? = null,
@@ -109,6 +92,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   val launchMode: StateFlow<LaunchMode> = graph.settingsStore.launchMode
   val audioEnabled: StateFlow<Boolean> = graph.settingsStore.audioEnabled
+  val displayResolution: StateFlow<DisplayResolution> = graph.settingsStore.displayResolution
   val bridgeStatus: StateFlow<BridgeStatus> = graph.bridgeRuntime.status
 
   private val _catalogState = MutableStateFlow(CatalogUiState())
@@ -117,8 +101,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _healthReports = MutableStateFlow<Map<String, HealthReport>>(emptyMap())
   val healthReports: StateFlow<Map<String, HealthReport>> = _healthReports.asStateFlow()
 
-  private val _terminalState = MutableStateFlow(TerminalUiState())
-  val terminalState: StateFlow<TerminalUiState> = _terminalState.asStateFlow()
+  private val _terminalEnvId = MutableStateFlow(_environments.value.firstOrNull()?.id)
+  val terminalEnvId: StateFlow<String?> = _terminalEnvId.asStateFlow()
+  val terminalManager: TerminalSessionManager
+    get() = graph.terminalManager
 
   private val _packageTaskState = MutableStateFlow<PackageTaskState?>(null)
   val packageTaskState: StateFlow<PackageTaskState?> = _packageTaskState.asStateFlow()
@@ -132,10 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private var installJob: Job? = null
   private var scanJob: Job? = null
-  private var terminalJob: Job? = null
   private var packageTaskJob: Job? = null
-
-  @Volatile private var activeTerminalProcess: Process? = null
 
   init {
     syncManagedRuntimeFiles()
@@ -200,6 +183,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun deleteEnvironment(environment: PnixEnvironment) {
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
+        runCatching { graph.terminalManager.closeSession(environment.id) }
         runCatching { File(environment.rootfsPath).deleteRecursively() }
         graph.environmentStore.remove(environment.id)
       }
@@ -254,65 +238,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectTerminalEnvironment(envId: String) {
-    val environment = findEnvironment(envId) ?: return
-    if (_terminalState.value.running) return
-    _terminalState.value =
-      TerminalUiState(
-        envId = envId,
-        entries = listOf(TerminalEntry.Welcome(environment.name)),
-      )
-  }
-
-  fun runTerminalCommand(rawCommand: String) {
-    val command = rawCommand.trim()
-    if (command.isEmpty() || _terminalState.value.running) return
-    val envId = _terminalState.value.envId ?: return
-    val environment = findEnvironment(envId) ?: return
-    _terminalState.update {
-      it.copy(
-        running = true,
-        activeCommand = command,
-        entries = (it.entries + TerminalEntry.Command(command)).takeLast(MAX_TERMINAL_ENTRIES),
-      )
-    }
-    terminalJob =
-      viewModelScope.launch {
-        val result =
-          graph.runtime.runStreaming(
-            envId = environment.id,
-            rootfsPath = environment.rootfsPath,
-            argv = listOf("/bin/bash", "-lc", command),
-            guestEnv = ProotCommandBuilder.guestEnvironment(null),
-            onProcessStart = { process -> activeTerminalProcess = process },
-            onLine = { line ->
-              _terminalState.update { current ->
-                current.copy(
-                  entries = (current.entries + TerminalEntry.Output(line)).takeLast(MAX_TERMINAL_ENTRIES),
-                )
-              }
-            },
-          )
-        activeTerminalProcess = null
-        _terminalState.update { current ->
-          val tail =
-            buildList {
-              addAll(current.entries)
-              if (result.error != null) add(TerminalEntry.Failure(result.error)) else add(TerminalEntry.Exit(result.exitCode))
-            }.takeLast(MAX_TERMINAL_ENTRIES)
-          current.copy(running = false, activeCommand = null, entries = tail)
-        }
-      }
-  }
-
-  fun stopTerminalCommand() {
-    activeTerminalProcess?.let { process -> runCatching { process.destroy() } }
-  }
-
-  fun clearTerminal() {
-    if (_terminalState.value.running) return
-    val envId = _terminalState.value.envId ?: return
-    val environment = findEnvironment(envId) ?: return
-    _terminalState.value = TerminalUiState(envId = envId, entries = listOf(TerminalEntry.Welcome(environment.name)))
+    if (findEnvironment(envId) != null) _terminalEnvId.value = envId
   }
 
   fun runHealthCheck(envId: String) {
@@ -422,6 +348,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     graph.bridgeRuntime.syncAudio()
   }
 
+  fun setDisplayResolution(resolution: DisplayResolution) {
+    graph.settingsStore.setDisplayResolution(resolution)
+  }
+
   private fun refreshEnvironments() {
     val loaded = graph.environmentStore.loadAll()
     _environments.value = loaded
@@ -430,14 +360,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val next = loaded.firstOrNull()?.id
       if (next != null) scanCatalog(next) else _catalogState.value = CatalogUiState()
     }
-    val terminalEnv = _terminalState.value.envId
+    val terminalEnv = _terminalEnvId.value
     if (terminalEnv == null || loaded.none { it.id == terminalEnv }) {
-      val next = loaded.firstOrNull()?.id
-      if (next != null) {
-        selectTerminalEnvironment(next)
-      } else {
-        _terminalState.value = TerminalUiState()
-      }
+      _terminalEnvId.value = loaded.firstOrNull()?.id
     }
   }
 
@@ -455,7 +380,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
   private companion object {
-    const val MAX_TERMINAL_ENTRIES = 500
     const val MAX_TASK_LINES = 400
   }
 }
