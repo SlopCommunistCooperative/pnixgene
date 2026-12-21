@@ -16,7 +16,7 @@ nav3Core = "1.0.1"
 lifecycleViewmodelNav3 = "2.10.0"
 commonsCompress = "1.28.0"
 xz = "1.13"
-wldroid = "0.0.5-pnix11"
+wldroid = "0.0.5-pnix12"
 wldroidModules = "0.0.5"
 wldroidShims = "0.0.5-pnix1"
 

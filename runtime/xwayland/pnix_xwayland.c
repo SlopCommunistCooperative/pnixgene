@@ -51,6 +51,10 @@ int main(int argc, char **argv) {
     setenv("PROOT_TMP_DIR", proot_tmp, 1);
     setenv("PROOT_LOADER", loader, 1);
     setenv("PROOT_IGNORE_MISSING_BINDINGS", "1", 1);
+    // Xwayland's inherited X11 listen sockets repeatedly fail accept() through the
+    // seccomp fast path under this PRoot build, spinning a core. Xwayland only
+    // services X11 clients, so use the fully translated ptrace path here.
+    setenv("PROOT_NO_SECCOMP", "1", 1);
     setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 1);
 
     char *args[MAX_ARGS];

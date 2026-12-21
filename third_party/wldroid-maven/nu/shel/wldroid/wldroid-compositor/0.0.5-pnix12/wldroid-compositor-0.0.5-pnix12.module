@@ -1,0 +1,151 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "nu.shel.wldroid",
+    "module": "wldroid-compositor",
+    "version": "0.0.5-pnix12",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-compositor-0.0.5-pnix12.aar",
+          "url": "wldroid-compositor-0.0.5-pnix12.aar",
+          "size": 894693,
+          "sha512": "5aeae073ae64593af4092a7dbb18d81cee74c09cb6c35a332f11cfd6685d64321c84957a3f449c704447351f128e17837280321a7763b90f452356c6e7c99bf2",
+          "sha256": "87d278286683cf675faab93a232e4601fcad401e3ff1e8c0bdbc4e78e589c63e",
+          "sha1": "739c5be2b635f2ce57976c5da9069180fe43af40",
+          "md5": "10cf68cda5c3748671d329fdfea0e20d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-android",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.1"
+          }
+        },
+        {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-runtime-ktx",
+          "version": {
+            "requires": "2.8.7"
+          }
+        },
+        {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-runtime-compose",
+          "version": {
+            "requires": "2.8.7"
+          }
+        },
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.9.1"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "wldroid-compositor-0.0.5-pnix12.aar",
+          "url": "wldroid-compositor-0.0.5-pnix12.aar",
+          "size": 894693,
+          "sha512": "5aeae073ae64593af4092a7dbb18d81cee74c09cb6c35a332f11cfd6685d64321c84957a3f449c704447351f128e17837280321a7763b90f452356c6e7c99bf2",
+          "sha256": "87d278286683cf675faab93a232e4601fcad401e3ff1e8c0bdbc4e78e589c63e",
+          "sha1": "739c5be2b635f2ce57976c5da9069180fe43af40",
+          "md5": "10cf68cda5c3748671d329fdfea0e20d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-compositor-0.0.5-pnix12.aar",
+          "url": "wldroid-compositor-0.0.5-pnix12.aar",
+          "size": 894693,
+          "sha512": "5aeae073ae64593af4092a7dbb18d81cee74c09cb6c35a332f11cfd6685d64321c84957a3f449c704447351f128e17837280321a7763b90f452356c6e7c99bf2",
+          "sha256": "87d278286683cf675faab93a232e4601fcad401e3ff1e8c0bdbc4e78e589c63e",
+          "sha1": "739c5be2b635f2ce57976c5da9069180fe43af40",
+          "md5": "10cf68cda5c3748671d329fdfea0e20d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "wldroid-compositor-0.0.5-pnix12.aar",
+          "url": "wldroid-compositor-0.0.5-pnix12.aar",
+          "size": 894693,
+          "sha512": "5aeae073ae64593af4092a7dbb18d81cee74c09cb6c35a332f11cfd6685d64321c84957a3f449c704447351f128e17837280321a7763b90f452356c6e7c99bf2",
+          "sha256": "87d278286683cf675faab93a232e4601fcad401e3ff1e8c0bdbc4e78e589c63e",
+          "sha1": "739c5be2b635f2ce57976c5da9069180fe43af40",
+          "md5": "10cf68cda5c3748671d329fdfea0e20d"
+        }
+      ]
+    }
+  ]
+}

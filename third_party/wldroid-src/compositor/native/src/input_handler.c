@@ -19,6 +19,7 @@
 
 #include <wayland-server-core.h>
 #include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_scene.h>
@@ -292,6 +293,16 @@ static void clear_window_gesture(struct compositor_server *server) {
     server->gesture_surface = NULL;
 }
 
+/* True when the hit surface is an xdg_popup or a subsurface inside one.
+ * Popups belong to the parent toplevel's keyboard/text-input focus; moving
+ * focus to a popup or its subsurface makes Chromium dismiss menus on tap. */
+static bool surface_is_popup_descendant(struct wlr_surface *surface) {
+    if (!surface) return false;
+    struct wlr_surface *root = wlr_surface_get_root_surface(surface);
+    return wlr_xdg_popup_try_from_wlr_surface(root) != NULL ||
+           wlr_xdg_popup_try_from_wlr_surface(surface) != NULL;
+}
+
 static struct wlr_surface *find_touch_redirect_surface(
         struct compositor_server *server) {
     bool has_rendering_only = false;
@@ -347,34 +358,37 @@ static void dispatch_touch_down(struct compositor_server *server,
     wlr_seat_touch_notify_frame(server->seat);
 
     /* Set keyboard/IME focus on touch — but NOT when redirecting to Ozone,
-     * and never onto an xdg_popup (it belongs to the parent toplevel and
-     * text-input enter/leave on the popup makes Chromium dismiss menus).
+     * and never onto an xdg_popup or one of its subsurfaces (it belongs to
+     * the parent toplevel and text-input enter/leave on the popup makes
+     * Chromium dismiss menus). Normalize to the root surface so keyboard
+     * focus never lands on a subsurface.
      * Focusing the toplevel also raises floating windows and updates the
      * active state across independent multi-window outputs. */
-    if (!redirect && wlr_xdg_popup_try_from_wlr_surface(surface) == NULL) {
+    if (!redirect && !surface_is_popup_descendant(surface)) {
+        struct wlr_surface *focus_target = wlr_surface_get_root_surface(surface);
         struct compositor_toplevel *hit_ct =
             toplevel_for_surface(server, surface);
         if (hit_ct) {
             compositor_server_focus_toplevel(hit_ct);
             if (!hit_ct->rendering_only &&
-                server->seat->keyboard_state.focused_surface != surface) {
+                server->seat->keyboard_state.focused_surface != focus_target) {
                 struct wlr_keyboard *kb = server->keyboard;
                 if (kb) {
-                    wlr_seat_keyboard_notify_enter(server->seat, surface,
+                    wlr_seat_keyboard_notify_enter(server->seat, focus_target,
                                                    kb->keycodes,
                                                    kb->num_keycodes,
                                                    &kb->modifiers);
-                    text_input_handle_keyboard_enter(server, surface);
+                    text_input_handle_keyboard_enter(server, focus_target);
                 }
             }
         } else if (!redirect) {
             struct wlr_keyboard *kb = server->keyboard;
-            if (kb && server->seat->keyboard_state.focused_surface != surface) {
-                wlr_seat_keyboard_notify_enter(server->seat, surface,
+            if (kb && server->seat->keyboard_state.focused_surface != focus_target) {
+                wlr_seat_keyboard_notify_enter(server->seat, focus_target,
                                                kb->keycodes,
                                                kb->num_keycodes,
                                                &kb->modifiers);
-                text_input_handle_keyboard_enter(server, surface);
+                text_input_handle_keyboard_enter(server, focus_target);
             }
         }
     }
