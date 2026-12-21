@@ -216,6 +216,11 @@ class EnvironmentPipelineTest {
     assertTrue(controlScript.contains("PORT=47615"))
     assertTrue(controlScript.contains("/dev/tcp/127.0.0.1/\$PORT"))
     assertTrue(File(rootfs, "usr/local/bin/pnix-bootstrap-desktop").readText().contains("xwayland"))
+    val chromiumFlags = File(rootfs, "etc/chromium.d/pnixgene").readText()
+    assertTrue(chromiumFlags.contains("--no-sandbox"))
+    assertTrue(chromiumFlags.contains("--disable-dev-shm-usage"))
+    assertTrue(chromiumFlags.contains("--touch-events=enabled"))
+    assertTrue(chromiumFlags.contains("\$CHROMIUM_FLAGS"))
 
     assertThrows(IllegalArgumentException::class.java) {
       RootfsBootstrap(temp.newFolder("short-token-root"), BootstrapConfig(bridgeToken = "short")).applyAll()

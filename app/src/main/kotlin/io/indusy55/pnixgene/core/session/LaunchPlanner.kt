@@ -26,7 +26,7 @@ object DesktopLaunchPlanner {
       is ExecParseResult.Success ->
         Result.success(
           DesktopLaunchCommand(
-            argv = expansion.argv,
+            argv = adaptForPnixRoot(expansion.argv),
             workDir = entry.path?.takeIf { it.startsWith("/") } ?: "/root",
           ),
         )
@@ -36,6 +36,27 @@ object DesktopLaunchPlanner {
   }
 
   fun launchError(error: Throwable): LaunchError? = (error as? DesktopLaunchException)?.error
+
+  // PRoot's fake-root user conflicts with Chromium's root/sandbox check on existing environments
+  // installed before /etc/chromium.d/pnixgene existed. New environments also receive the drop-in.
+  private val CHROMIUM_EXECUTABLES =
+    setOf("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome")
+
+  internal fun adaptForPnixRoot(argv: List<String>): List<String> {
+    if (argv.isEmpty()) return argv
+    val executable = argv.first().substringAfterLast('/').lowercase()
+    if (executable !in CHROMIUM_EXECUTABLES) return argv
+    val required =
+      buildList {
+        if ("--no-sandbox" !in argv) add("--no-sandbox")
+        if ("--disable-dev-shm-usage" !in argv) add("--disable-dev-shm-usage")
+        if (argv.none { it == "--touch-events=enabled" || it.startsWith("--touch-events=") }) {
+          add("--touch-events=enabled")
+        }
+      }
+    if (required.isEmpty()) return argv
+    return argv.toMutableList().apply { addAll(1, required) }
+  }
 }
 
 class DesktopLaunchException(val error: LaunchError) : Exception(error.detail ?: error.code.name)

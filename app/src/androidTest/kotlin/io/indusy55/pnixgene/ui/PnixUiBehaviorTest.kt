@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -211,7 +213,12 @@ class PnixUiBehaviorTest {
     }
 
     composeRule.onNodeWithText(context.getString(R.string.nav_terminal)).performClick()
-    composeRule.onNodeWithText(context.getString(R.string.terminal_title)).assertIsDisplayed()
+    // The title and the selected navigation item both read "Terminal" now that chrome stays.
+    composeRule
+      .onAllNodesWithText(context.getString(R.string.terminal_title))
+      .onFirst()
+      .assertIsDisplayed()
+    composeRule.onNodeWithText(context.getString(R.string.nav_overview)).assertIsDisplayed()
     Espresso.pressBack()
     composeRule.waitForIdle()
     composeRule.onNodeWithText(context.getString(R.string.overview_title)).assertIsDisplayed()

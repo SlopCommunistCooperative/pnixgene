@@ -40,6 +40,7 @@ class RootfsBootstrap(
       "tmp",
       "run/pnix",
       "etc/pnix",
+      "etc/chromium.d",
       "etc/profile.d",
       "root",
       "home",
@@ -119,6 +120,9 @@ class RootfsBootstrap(
     writeExecutable("usr/local/bin/pnix-audio-up", PNIX_AUDIO_UP_SCRIPT)
     writeExecutable("usr/local/bin/pnix-audio-stop", PNIX_AUDIO_STOP_SCRIPT)
     writeExecutable("usr/local/bin/pnix-bootstrap-desktop", PNIX_BOOTSTRAP_DESKTOP_SCRIPT)
+    // Debian's Chromium launcher sources /etc/chromium.d/* before exec. PRoot presents a fake
+    // uid 0 inside Android's app sandbox, which Chromium's SUID/namespace sandbox rejects.
+    writeFile("etc/chromium.d/pnixgene", PNIX_CHROMIUM_FLAGS)
   }
 
   fun applyProfile() {
@@ -323,6 +327,16 @@ private val PNIX_AUDIO_STOP_SCRIPT =
       fi
     done
     echo "Pnixgene audio bridge stopped"
+    """,
+  )
+
+private val PNIX_CHROMIUM_FLAGS =
+  RootfsBootstrap.sh(
+    """
+    # Managed by Pnixgene. Debian's /usr/bin/chromium sources this directory before exec.
+    # PRoot runs the guest as a fake uid 0 inside Android's app sandbox, where Chromium's
+    # setuid/namespace sandbox cannot start; /dev/shm is an app-private small bind.
+    export CHROMIUM_FLAGS="§CHROMIUM_FLAGS --no-sandbox --disable-dev-shm-usage --touch-events=enabled"
     """,
   )
 

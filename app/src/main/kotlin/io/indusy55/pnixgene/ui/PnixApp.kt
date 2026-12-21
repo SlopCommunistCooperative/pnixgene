@@ -118,7 +118,9 @@ fun PnixgeneApp(vm: MainViewModel) {
   val currentKey = backStack.lastOrNull()
   val topLevelKeys = remember { topLevelDestinations.mapTo(mutableSetOf()) { it.key } }
   val selectedTop = backStack.lastOrNull { it in topLevelKeys } ?: OverviewKey
-  val showChrome = currentKey !is WorkbenchKey && currentKey !is TerminalKey
+  // GUI Workbench is the only fullscreen destination; top-level screens such as Terminal keep
+  // the app's NavigationSuite chrome so users can switch destinations directly.
+  val showChrome = currentKey !is WorkbenchKey
 
   fun showMessage(text: String) {
     scope.launch {

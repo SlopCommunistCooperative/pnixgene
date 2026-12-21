@@ -12,8 +12,8 @@ Pnixgene 不依赖 root，不使用 VNC，也不依赖 Termux 应用或运行时
 - **分辨率与显示缩放**：**Settings → Display resolution** 提供 Auto、4:3 / 16:10 / 16:9 桌面预设和 20:9 手机预设（`PHONE_HD` / `PHONE_FHD`）。固定预设随窗口方向自动旋转；Auto 跟随安全视口的实际像素与比例。固定分辨率按目标尺寸渲染，SurfaceView 等比 letterbox 到视口，触摸坐标按输出尺寸和缩放比映射到访客逻辑坐标。**Display scale**（0.5×–3×）通过 `wl_output` 缩放与 `wp_fractional_scale_v1` 驱动客户端重排，而不是拉伸 Android 位图。
 - **单应用模式（Single-app）**：所有窗口在同一个 Workbench Activity 内合成。
 - **多窗口模式（Multi-window）**：每个应用使用独立的 `:win1`–`:win4` 槽位进程与 Activity，可被 Android 窗口管理器独立缩放/分屏/自由窗口管理；每个窗口独立沉浸、携带当前显示分辨率与缩放设置，并提供窗口内关闭按钮。
-- **终端**：内置 Termux `terminal-emulator` / `terminal-view` 与 JNI `libtermux.so` 的真实 PTY，支持 ANSI/256 色、回滚缓冲、窗口尺寸同步、IME、硬件键盘、捏合字号与扩展键栏；Terminal 页面隐藏应用底部导航栏。
-- **输入法与输入桥**：Wayland text-input-v3 + XWayland 输入转发；GUI host 仅在访客通过 text-input-v3 请求输入或用户点击键盘按钮时弹出软键盘，点击画面任意位置不会弹出键盘。指针、触摸、滚轮、硬件键与 IME 文本/删除操作映射到访客逻辑坐标；Android 侧桥接服务处理 XDG `open`、`notify`、剪贴板。
+- **终端**：内置 Termux `terminal-emulator` / `terminal-view` 与 JNI `libtermux.so` 的真实 PTY，支持 ANSI/256 色、回滚缓冲、窗口尺寸同步、IME、硬件键盘、捏合字号与扩展键栏；Terminal 保留应用自适应底部导航栏，可在终端与其它顶层页面间直接切换。
+- **输入法与输入桥**：Wayland text-input-v3 + XWayland 输入转发；GUI host 仅在访客通过 text-input-v3 请求输入或用户点击键盘按钮时弹出软键盘，点击画面任意位置不会弹出键盘。指针、触摸、滚轮、硬件键与 IME 文本/删除操作映射到访客逻辑坐标；Android 侧桥接服务处理 XDG `open`、`notify`、剪贴板。Chromium 由启动器自动补 `--no-sandbox --disable-dev-shm-usage --touch-events=enabled`（新 rootfs 同时写入 `/etc/chromium.d/pnixgene`），适应 PRoot fake-root、Android 小容量 `/dev/shm` 与 Wayland touch 输入；Electron 应用通过 `ELECTRON_DISABLE_SANDBOX=1` 禁用沙箱。
 - **音频桥**：控制通道 + AAudio PCM 播放/麦克风桥（端口 `47615`/`47616`/`47617`），令牌认证。
 - **Desktop Entry**：扫描 rootfs 内的 `.desktop` 文件，构建应用目录，支持分类过滤、搜索、详情、启动与固定桌面快捷方式。
 - **环境修复**：15 项健康检查（rootfs 身份、关键文件、usr-merge 符号链接、DNS、hosts、APT 源、桥接 helper、令牌、可执行权限、link2symlink、dpkg 状态、XWayland、音频包、runtime、存储空间），可自动修复的项一键修复，并可执行 `dpkg --configure -a`。
@@ -125,7 +125,7 @@ ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/30.0.16248370" scripts/build-native.sh
 
 ## 测试与验证
 
-- **JVM 单测**：`EnvironmentPipelineTest`（固定 LXC 元数据、Range 续传、SHA-256、tar.xz 解压、失败重试、bootstrap）、`RuntimeSessionTest`（ProotCommandBuilder 参数/bind/env、launch plan、窗口槽位、快捷方式 ID）、`DesktopEntryTest`、`DoctorRepairTest`、`BridgeTest`（控制协议、PCM 流）、`DisplayResolutionTest`、`DisplayScaleTest`、`WaylandViewportGeometryTest`、`DisplaySafeInsetsTest`、`I18nResourcesTest`（中英字符串键对齐）。
+- **JVM 单测**：`EnvironmentPipelineTest`（固定 LXC 元数据、Range 续传、SHA-256、tar.xz 解压、失败重试、bootstrap、Chromium drop-in）、`RuntimeSessionTest`（ProotCommandBuilder 参数/bind/env、launch plan 与 Chromium/Electron 适配、窗口槽位、快捷方式 ID）、`DesktopEntryTest`、`DoctorRepairTest`、`BridgeTest`（控制协议、PCM 流）、`DisplayResolutionTest`、`DisplayScaleTest`、`WaylandViewportGeometryTest`、`DisplaySafeInsetsTest`、`I18nResourcesTest`（中英字符串键对齐）。
 - **Compose UI 测试**：`PnixUiBehaviorTest` 在设备/模拟器上用 fake 回调验证 Settings（模式、分辨率、缩放、权限开关）、Apps 搜索与启动、App detail、Terminal 以及 NavigationSuite/Nav3 顶层导航；`DisplayResolutionInstrumentedTest` 验证分辨率与缩放在 `SettingsStore` 中的持久化。
 - **Compose Preview**：`android preview render :app --fqn=...` 可渲染 Overview 深/浅色、Apps、EnvironmentDetail、Settings、Terminal、AppDetail 等页面；手机/平板宽度由 `@Preview(widthDp=...)` 覆盖。
 - **APK**：`app/build/outputs/apk/debug/app-debug.apk`。

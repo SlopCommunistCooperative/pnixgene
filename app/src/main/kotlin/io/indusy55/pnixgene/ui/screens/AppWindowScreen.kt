@@ -107,7 +107,7 @@ fun AppWindowScreen(
   }
 
   ApplyImmersiveMode(enabled = true)
-  DisplaySafeArea(modifier = modifier.fillMaxSize().background(PnixColors.Ink)) {
+  DisplaySafeArea(modifier = modifier.fillMaxSize().background(Color.Black)) {
     when {
       !nativeAvailable ->
         WindowErrorScaffold(

@@ -195,7 +195,7 @@ fun TerminalScreen(
         .background(PnixColors.Ink)
         .imePadding()
         .windowInsetsPadding(
-          WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+          WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         ),
   ) {
     Column(modifier = Modifier.fillMaxSize()) {

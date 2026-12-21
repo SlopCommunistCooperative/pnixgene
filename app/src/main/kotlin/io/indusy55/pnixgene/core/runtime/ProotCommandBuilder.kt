@@ -115,6 +115,7 @@ object ProotCommandBuilder {
     env["XDG_SESSION_DESKTOP"] = "pnixgene"
     env["MOZ_ENABLE_WAYLAND"] = "1"
     env["ELECTRON_NO_SANDBOX"] = "1"
+    env["ELECTRON_DISABLE_SANDBOX"] = "1"
     env["LIBGL_ALWAYS_SOFTWARE"] = "1"
     env["PNIX_BRIDGE_PORT"] = BridgeProtocol.CONTROL_PORT.toString()
     if (endpoint != null) {

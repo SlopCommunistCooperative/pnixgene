@@ -116,6 +116,7 @@ class RuntimeSessionTest {
     assertEquals("wayland", env["XDG_SESSION_TYPE"])
     assertEquals("47615", env["PNIX_BRIDGE_PORT"])
     assertEquals("C.UTF-8", env["LANG"])
+    assertEquals("1", env["ELECTRON_DISABLE_SANDBOX"])
     assertEquals("pnix-xterm", env["PNIX_DESKTOP_ID"])
     assertFalse(env.values.any { it.contains("/data/user/0/") })
 
@@ -157,6 +158,32 @@ class RuntimeSessionTest {
 
     val relativePath = DesktopLaunchPlanner.plan(entry.copy(path = "relative/path")).getOrThrow()
     assertEquals("/root", relativePath.workDir)
+
+    val chromium = DesktopLaunchPlanner.plan(entry.copy(exec = "/usr/bin/chromium %U")).getOrThrow()
+    assertEquals(
+      listOf(
+        "/usr/bin/chromium",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--touch-events=enabled",
+      ),
+      chromium.argv,
+    )
+    val alreadyAdapted =
+      DesktopLaunchPlanner.plan(
+        entry.copy(
+          exec = "/usr/bin/chromium --no-sandbox --disable-dev-shm-usage --touch-events=enabled %U",
+        ),
+      ).getOrThrow()
+    assertEquals(
+      listOf(
+        "/usr/bin/chromium",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--touch-events=enabled",
+      ),
+      alreadyAdapted.argv,
+    )
 
     val broken = entry.copy(exec = "player \"unterminated")
     val failure = DesktopLaunchPlanner.plan(broken).exceptionOrNull()
