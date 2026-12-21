@@ -83,6 +83,13 @@ void translate_syscall_exit(Tracee *tracee)
 	translate_brk_exit(tracee);
 	goto end;
 
+    case PR_dup2:
+	if (peek_reg(tracee, ORIGINAL, SYSARG_1) == peek_reg(tracee, ORIGINAL, SYSARG_2)
+	    && (long) syscall_result >= 0)
+	    poke_reg(tracee, SYSARG_RESULT,
+		     peek_reg(tracee, ORIGINAL, SYSARG_2));
+	goto end;
+
     case PR_getcwd:{
 	    char path[PATH_MAX];
 	    size_t new_size;
@@ -256,7 +263,8 @@ void translate_syscall_exit(Tracee *tracee)
 	    if ((int) syscall_result < 0)
 		goto end;
 
-	    if (syscall_number == PR_rename) {
+	    if (syscall_number == PR_rename
+		&& get_sysnum(tracee, MODIFIED) != PR_renameat2) {
 		old_reg = SYSARG_1;
 		new_reg = SYSARG_2;
 	    } else {
@@ -344,7 +352,9 @@ void translate_syscall_exit(Tracee *tracee)
 	    if (syscall_number == PR_readlink) {
 		output = peek_reg(tracee, ORIGINAL, SYSARG_2);
 		max_size = peek_reg(tracee, ORIGINAL, SYSARG_3);
-		input = peek_reg(tracee, MODIFIED, SYSARG_1);
+		input = peek_reg(tracee, MODIFIED,
+				 get_sysnum(tracee, MODIFIED) == PR_readlinkat
+				 ? SYSARG_2 : SYSARG_1);
 	    } else {
 		output = peek_reg(tracee, ORIGINAL, SYSARG_3);
 		max_size = peek_reg(tracee, ORIGINAL, SYSARG_4);

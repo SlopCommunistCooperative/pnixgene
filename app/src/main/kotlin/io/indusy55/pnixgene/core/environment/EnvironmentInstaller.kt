@@ -29,6 +29,7 @@ class EnvironmentInstaller(
   private val bootstrap: (File, BootstrapConfig) -> Unit = { dir, config ->
     RootfsBootstrap(dir, config).applyAll()
   },
+  private val dnsServers: () -> List<String> = { BootstrapConfig.DEFAULT_DNS },
 ) {
   private val _state = MutableStateFlow<InstallState>(InstallState.Idle)
   val state: StateFlow<InstallState> = _state.asStateFlow()
@@ -137,7 +138,10 @@ class EnvironmentInstaller(
       }
 
       runStage(InstallStage.CONFIGURING)
-      bootstrap(rootfsDir, BootstrapConfig(bridgeToken = bridgeToken))
+      bootstrap(
+        rootfsDir,
+        BootstrapConfig(bridgeToken = bridgeToken, dnsServers = dnsServers()),
+      )
       validateRootfs(rootfsDir)
 
       val now = clock()

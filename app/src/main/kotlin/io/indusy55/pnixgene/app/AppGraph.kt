@@ -29,6 +29,7 @@ class AppGraph(val app: PnixgeneApp) {
       store = environmentStore,
       rootfsBaseDir = rootfsBaseDir,
       cacheDir = cacheDir,
+      dnsServers = { dnsServers },
     )
   val catalog = DesktopEntryCatalog()
   val runtime = PnixRuntime(app)
@@ -58,7 +59,7 @@ class AppGraph(val app: PnixgeneApp) {
       }
     }
     candidates.addAll(BootstrapConfig.DEFAULT_DNS)
-    return RootfsBootstrap.sanitizeDns(candidates)
+    return RootfsBootstrap.sanitizeDns(candidates).sortedBy { if (':' in it) 1 else 0 }
   }
 
   private companion object {

@@ -89,6 +89,10 @@ object ProotCommandBuilder {
         put("PROOT_TMP_DIR", dirs.prootTmpDir)
         if (loaderPath.isNotBlank()) put("PROOT_LOADER", loaderPath)
         put("PROOT_IGNORE_MISSING_BINDINGS", "1")
+        // Android app processes already run under the zygote seccomp filter. Adding PRoot's
+        // SECCOMP_RET_TRACE filter on top of it prevents loader exec on newer releases
+        // (observed on Android 17/API 37); rely on PnixRoot's SIGSYS emulation instead.
+        put("PROOT_NO_SECCOMP", "1")
         put("PATH", GUEST_PATH)
       }
     return ProotInvocation(argv = args, environment = processEnv)

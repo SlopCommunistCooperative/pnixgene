@@ -8,6 +8,8 @@ import io.indusy55.pnixgene.PnixgeneApp
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.doctor.EnvironmentDoctor
 import io.indusy55.pnixgene.core.doctor.EnvironmentRepairer
+import io.indusy55.pnixgene.core.environment.BootstrapConfig
+import io.indusy55.pnixgene.core.environment.RootfsBootstrap
 import io.indusy55.pnixgene.core.model.HealthCheckId
 import io.indusy55.pnixgene.core.model.HealthReport
 import io.indusy55.pnixgene.core.model.InstallErrorCode
@@ -136,11 +138,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   @Volatile private var activeTerminalProcess: Process? = null
 
   init {
+    syncManagedRuntimeFiles()
     val first = _environments.value.firstOrNull()
     if (first != null) {
       selectTerminalEnvironment(first.id)
       scanCatalog(first.id)
       runHealthCheck(first.id)
+    }
+  }
+
+  /** Re-deploys managed bridge helpers after an app update without touching user data. */
+  private fun syncManagedRuntimeFiles() {
+    val environments = _environments.value
+    if (environments.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      environments.forEach { environment ->
+        runCatching {
+          val bootstrap =
+            RootfsBootstrap(
+              File(environment.rootfsPath),
+              BootstrapConfig(bridgeToken = graph.bridgeToken, dnsServers = graph.dnsServers),
+            )
+          bootstrap.applyBridge()
+          bootstrap.applyProfile()
+        }
+      }
     }
   }
 

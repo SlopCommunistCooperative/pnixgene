@@ -56,6 +56,20 @@ typedef unsigned char byte_t;
 #endif
 #endif
 
+/*
+ * PRoot skips emulated syscalls by replacing their syscall number with SYSCALL_AVOIDER.
+ * Android's app seccomp policy (API 37+) traps the invalid syscall -1 with SIGSYS, so use an
+ * allowed, side-effect-free syscall instead. SYSCALL_AVOIDER remains the "unsupported syscall"
+ * sentinel for PRoot's syscall tables.
+ */
+#if defined(ARCH_X86_64)
+#define SYSCALL_NOOP ((word_t) 39)	/* getpid */
+#elif defined(ARCH_ARM64)
+#define SYSCALL_NOOP ((word_t) 172)	/* getpid */
+#else
+#define SYSCALL_NOOP SYSCALL_AVOIDER
+#endif
+
 /* Architecture specific definitions. */
 #if defined(ARCH_X86_64)
 

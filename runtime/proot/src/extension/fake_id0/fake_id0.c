@@ -26,8 +26,9 @@
 #include <sys/stat.h>		/* chmod(2), stat(2) */
 #include <sys/types.h>		/* uid_t, gid_t, get*id(2), */
 #include <unistd.h>		/* get*id(2),  */
-#include <sys/ptrace.h>		/* linux.git:c0a3a20b  */
-#include <linux/audit.h>	/* AUDIT_ARCH_*,  */
+#include <sys/ptrace.h> /* linux.git:c0a3a20b */
+#include <sys/prctl.h> /* PR_SET_KEEPCAPS, */
+#include <linux/audit.h> /* AUDIT_ARCH_*, */
 #include <string.h>		/* memcpy(3), */
 #include <stdlib.h>		/* strtol(3), */
 #include <linux/auxvec.h>	/* AT_,  */
@@ -54,6 +55,8 @@ typedef struct {
     gid_t egid;
     gid_t sgid;
     gid_t fsgid;
+
+    bool keep_caps;
 } Config;
 
 typedef struct {
@@ -101,6 +104,7 @@ static FilteredSysnum filtered_sysnums[] = {
     { PR_newfstatat, FILTER_SYSEXIT },
     { PR_oldlstat, FILTER_SYSEXIT },
     { PR_oldstat, FILTER_SYSEXIT },
+    { PR_prctl, FILTER_SYSEXIT },
     { PR_setfsgid, FILTER_SYSEXIT },
     { PR_setfsgid32, FILTER_SYSEXIT },
     { PR_setfsuid, FILTER_SYSEXIT },
@@ -240,12 +244,17 @@ static void override_permissions(const Tracee *tracee, const char *path,
  * Adjust current @tracee's syscall parameters according to @config.
  * This function always returns 0.
  */
-static int handle_sysenter_end(Tracee *tracee, const Config *config)
+static int handle_sysenter_end(Tracee *tracee, Config *config)
 {
     word_t sysnum;
 
     sysnum = get_sysnum(tracee, ORIGINAL);
     switch (sysnum) {
+    case PR_prctl:
+	if (peek_reg(tracee, ORIGINAL, SYSARG_1) == PR_SET_KEEPCAPS)
+	    config->keep_caps = (peek_reg(tracee, ORIGINAL, SYSARG_2) != 0);
+	return 0;
+
     case PR_setuid:
     case PR_setuid32:
     case PR_setgid:
@@ -273,34 +282,49 @@ static int handle_sysenter_end(Tracee *tracee, const Config *config)
     case PR_fchown:
     case PR_fchown32:
     case PR_fchownat:{
-	    Reg uid_sysarg;
-	    Reg gid_sysarg;
+	    Reg orig_uid_sysarg;
+	    Reg orig_gid_sysarg;
+	    Reg cur_uid_sysarg;
+	    Reg cur_gid_sysarg;
 	    uid_t uid;
 	    gid_t gid;
 
 	    if (sysnum == PR_fchownat) {
-		uid_sysarg = SYSARG_3;
-		gid_sysarg = SYSARG_4;
+		orig_uid_sysarg = SYSARG_3;
+		orig_gid_sysarg = SYSARG_4;
 	    } else {
-		uid_sysarg = SYSARG_2;
-		gid_sysarg = SYSARG_3;
+		orig_uid_sysarg = SYSARG_2;
+		orig_gid_sysarg = SYSARG_3;
 	    }
 
-	    uid = peek_reg(tracee, ORIGINAL, uid_sysarg);
-	    gid = peek_reg(tracee, ORIGINAL, gid_sysarg);
+	    /* PnixRoot rewrites legacy chown/lchown to fchownat at syscall entry. */
+	    if (sysnum == PR_fchownat || sysnum == PR_chown || sysnum == PR_chown32
+		|| sysnum == PR_lchown || sysnum == PR_lchown32) {
+		cur_uid_sysarg = SYSARG_3;
+		cur_gid_sysarg = SYSARG_4;
+	    } else {
+		cur_uid_sysarg = SYSARG_2;
+		cur_gid_sysarg = SYSARG_3;
+	    }
+
+	    uid = peek_reg(tracee, ORIGINAL, orig_uid_sysarg);
+	    gid = peek_reg(tracee, ORIGINAL, orig_gid_sysarg);
 
 	    /* Swap actual and emulated ids to get a chance of
 	     * success.  */
 	    if (uid == config->ruid)
-		poke_reg(tracee, uid_sysarg, getuid());
+		poke_reg(tracee, cur_uid_sysarg, getuid());
 	    if (gid == config->rgid)
-		poke_reg(tracee, gid_sysarg, getgid());
+		poke_reg(tracee, cur_gid_sysarg, getgid());
 
 	    return 0;
 	}
 
     case PR_setgroups:
     case PR_setgroups32:
+	/* Emulated at sysexit so the caller never sees Android's EPERM. */
+	return 0;
+
     case PR_getgroups:
     case PR_getgroups32:
 	/* TODO */
@@ -336,6 +360,7 @@ static int handle_sysenter_end(Tracee *tracee, const Config *config)
 	 * or saved set-user-ID of the calling process." -- man		\
 	 * setuid */							\
 	allowed = (config->euid == 0 /* TODO: || HAS_CAP(SETUID) */	\
+		|| config->keep_caps					\
 		|| id == config->r ## id				\
 		|| id == config->e ## id				\
 		|| id == config->s ## id);				\
@@ -396,6 +421,7 @@ static int handle_sysenter_end(Tracee *tracee, const Config *config)
 	 * Is it possible to "ruid <- euid" and "euid <- suid" at the	\
 	 * same time?  */						\
 	allowed = (config->euid == 0 /* TODO: || HAS_CAP(SETUID) */	\
+		|| config->keep_caps					\
 		|| (UNCHANGED_ID(e ## id) && UNCHANGED_ID(r ## id))	\
 		|| (r ## id == config->e ## id && (e ## id == config->r ## id || UNCHANGED_ID(e ## id))) \
 		|| (e ## id == config->r ## id && (r ## id == config->e ## id || UNCHANGED_ID(r ## id))) \
@@ -454,6 +480,7 @@ static int handle_sysenter_end(Tracee *tracee, const Config *config)
 	 * capability) may set the real UID, effective UID, and saved	\
 	 * set-user-ID to arbitrary values." -- man setresuid */	\
 	allowed = (config->euid == 0 /* || HAS_CAP(SETUID) */		\
+		|| config->keep_caps					\
 		|| ((UNSET_ID(r ## type ## id) || EQUALS_ANY_ID(r ## type ## id, type)) \
 		 && (UNSET_ID(e ## type ## id) || EQUALS_ANY_ID(e ## type ## id, type)) \
 		 && (UNSET_ID(s ## type ## id) || EQUALS_ANY_ID(s ## type ## id, type)))); \
@@ -583,10 +610,14 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 	POKE_MEM_ID(SYSARG_3, sgid);
 	return 0;
 
-    case PR_setdomainname:
-    case PR_sethostname:
     case PR_setgroups:
     case PR_setgroups32:
+	if (config->euid == 0 || config->keep_caps)
+	    poke_reg(tracee, SYSARG_RESULT, 0);
+	return 0;
+
+    case PR_setdomainname:
+    case PR_sethostname:
     case PR_mknod:
     case PR_mknodat:
     case PR_capset:
@@ -817,6 +848,7 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event,
 	    config->egid = gid;
 	    config->sgid = gid;
 	    config->fsgid = gid;
+	    config->keep_caps = false;
 
 	    extension->filtered_sysnums = filtered_sysnums;
 	    return 0;
@@ -884,12 +916,15 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event,
 	    struct stat mode;
 	    int status;
 
-	    if ((int) result < 0 || sysnum != PR_execve)
-		return 0;
-
-	    /* This has to be done before PRoot pushes the load
-	     * script into tracee's stack.  */
-	    adjust_elf_auxv(tracee, config);
+	/* A failed execve translation leaves no load_info and runs a
+	 * getpid no-op instead, so CURRENT result can be >= 0. */
+	if (tracee->status < 0 || (int) result < 0
+	    || sysnum != PR_execve || tracee->load_info == NULL)
+	    return 0;
+	config->keep_caps = false;
+	/* This has to be done before PRoot pushes the load
+	 * script into tracee's stack. */
+	adjust_elf_auxv(tracee, config);
 
 	    status = stat(tracee->load_info->host_path, &mode);
 	    if (status < 0)

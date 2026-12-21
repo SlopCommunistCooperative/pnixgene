@@ -92,8 +92,12 @@ static bool pnix_emulate_android_blocked_syscall(Tracee *tracee, Sysnum sysnum, 
 	}
 	*result = (word_t) -EPERM;
 	return true;
-    default:
-	return false;
+	default:
+	    /* Android may add new trapped syscalls in any release; glibc/bionic all have
+	     * ENOSYS fallbacks for optional interfaces. */
+	    (void) sysnum;
+	    *result = (word_t) -ENOSYS;
+	    return true;
     }
 }
 
@@ -192,7 +196,7 @@ int launch_process(Tracee *tracee, char *const argv[])
 
 /* Send the KILL signal to all tracees when PRoot has received a fatal
  * signal.  */
-static void kill_all_tracees2(int signum, siginfo_t *siginfo UNUSED,
+static void kill_all_tracees2(int signum, siginfo_t *siginfo,
 			      void *ucontext UNUSED)
 {
     note(NULL, WARNING, INTERNAL, "signal %d received from process %d",

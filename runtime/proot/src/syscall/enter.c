@@ -23,9 +23,12 @@
 #include <errno.h>		/* errno(3), E* */
 #include <talloc.h>		/* talloc_*, */
 #include <sys/un.h>		/* struct sockaddr_un, */
+#include <sys/socket.h>		/* AF_UNIX, SOCK_STREAM, SOCK_CLOEXEC */
 #include <linux/net.h>		/* SYS_*, */
+#include <linux/netlink.h>	/* AF_NETLINK, NETLINK_AUDIT */
 #include <fcntl.h>		/* AT_FDCWD, */
 #include <limits.h>		/* PATH_MAX, */
+#include <time.h>		/* struct timespec, */
 #include <stdio.h>		/* snprintf(3), */
 #include <string.h>		/* strcpy */
 #include <unistd.h>		/* read(2), write(2), close(2), */
@@ -156,6 +159,228 @@ static void redirect_own_auxv(Tracee *tracee,
     (void) set_sysarg_path(tracee, tracee->auxv_path, reg);
 }
 
+#ifndef AT_REMOVEDIR
+#define AT_REMOVEDIR 0x200
+#endif
+
+/**
+ * Android 17 traps legacy syscalls that bionic replaced with modern variants
+ * (access, dup2, getpgrp, rename, chown, chmod, link, unlink, ...). Rewrite
+ * them at syscall-entry to the bionic-supported equivalents so the kernel
+ * seccomp filter never sees the legacy syscall number.
+ */
+static int pnix_rewrite_android_legacy(Tracee *tracee)
+{
+    Sysnum sysnum = get_sysnum(tracee, ORIGINAL);
+    word_t a1, a2, a3, a4;
+    int status;
+
+    switch (sysnum) {
+    case PR_access:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	set_sysnum(tracee, PR_faccessat);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3, a2);
+	return 1;
+
+    case PR_chmod:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	set_sysnum(tracee, PR_fchmodat);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3, a2);
+	poke_reg(tracee, SYSARG_4, 0);
+	return 1;
+
+    case PR_chown:
+    case PR_lchown:
+    case PR_chown32:
+    case PR_lchown32:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	a3 = peek_reg(tracee, CURRENT, SYSARG_3);
+	set_sysnum(tracee, PR_fchownat);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3, a2);
+	poke_reg(tracee, SYSARG_4, a3);
+	poke_reg(tracee, SYSARG_5,
+		 (sysnum == PR_lchown || sysnum == PR_lchown32)
+		 ? (word_t) AT_SYMLINK_NOFOLLOW : 0);
+	return 1;
+
+    case PR_link:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	set_sysnum(tracee, PR_linkat);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_4, a2);
+	poke_reg(tracee, SYSARG_5, 0);
+	return 1;
+
+    case PR_symlink:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	set_sysnum(tracee, PR_symlinkat);
+	poke_reg(tracee, SYSARG_1, a1);
+	poke_reg(tracee, SYSARG_2, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_3, a2);
+	return 1;
+
+    case PR_readlink:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	a3 = peek_reg(tracee, CURRENT, SYSARG_3);
+	set_sysnum(tracee, PR_readlinkat);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3, a2);
+	poke_reg(tracee, SYSARG_4, a3);
+	return 1;
+
+    case PR_unlink:
+    case PR_rmdir:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	set_sysnum(tracee, PR_unlinkat);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3,
+		 sysnum == PR_rmdir ? (word_t) AT_REMOVEDIR : 0);
+	return 1;
+
+    case PR_mkdir:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	set_sysnum(tracee, PR_mkdirat);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3, a2);
+	return 1;
+
+    case PR_rename:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	set_sysnum(tracee, PR_renameat2);
+	poke_reg(tracee, SYSARG_1, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_2, a1);
+	poke_reg(tracee, SYSARG_3, (word_t) AT_FDCWD);
+	poke_reg(tracee, SYSARG_4, a2);
+	poke_reg(tracee, SYSARG_5, 0);
+	return 1;
+
+    case PR_renameat:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	a3 = peek_reg(tracee, CURRENT, SYSARG_3);
+	a4 = peek_reg(tracee, CURRENT, SYSARG_4);
+	set_sysnum(tracee, PR_renameat2);
+	poke_reg(tracee, SYSARG_1, a1);
+	poke_reg(tracee, SYSARG_2, a2);
+	poke_reg(tracee, SYSARG_3, a3);
+	poke_reg(tracee, SYSARG_4, a4);
+	poke_reg(tracee, SYSARG_5, 0);
+	return 1;
+
+    case PR_dup2:
+	a1 = peek_reg(tracee, CURRENT, SYSARG_1);
+	a2 = peek_reg(tracee, CURRENT, SYSARG_2);
+	if (a1 == a2) {
+	    /* dup2(fd, fd) is a no-op that validates fd. */
+	    set_sysnum(tracee, PR_fcntl);
+	    poke_reg(tracee, SYSARG_1, a1);
+	    poke_reg(tracee, SYSARG_2, F_GETFD);
+	    poke_reg(tracee, SYSARG_3, 0);
+	} else {
+	    set_sysnum(tracee, PR_dup3);
+	    poke_reg(tracee, SYSARG_1, a1);
+	    poke_reg(tracee, SYSARG_2, a2);
+	    poke_reg(tracee, SYSARG_3, 0);
+	}
+	return 1;
+
+    case PR_getpgrp:
+	set_sysnum(tracee, PR_getpgid);
+	poke_reg(tracee, SYSARG_1, 0);
+	return 1;
+
+    case PR_socket:{
+	    word_t domain = peek_reg(tracee, CURRENT, SYSARG_1);
+	    word_t type = peek_reg(tracee, CURRENT, SYSARG_2);
+	    word_t protocol = peek_reg(tracee, CURRENT, SYSARG_3);
+
+	    /*
+	     * Android denies the audit netlink protocol (EACCES), and shadow
+	     * tools abort if audit_open() fails. Provide a harmless AF_UNIX
+	     * socket so account management (groupadd/useradd) keeps working; audit
+	     * messages are outside a rootless container's scope anyway.
+	     */
+	    if (domain == AF_NETLINK && protocol == NETLINK_AUDIT) {
+		poke_reg(tracee, SYSARG_1, AF_UNIX);
+		poke_reg(tracee, SYSARG_2,
+			 SOCK_STREAM | (type & SOCK_CLOEXEC));
+		poke_reg(tracee, SYSARG_3, 0);
+		return 1;
+	    }
+	    return 0;
+	}
+
+    case PR_epoll_create:
+	set_sysnum(tracee, PR_epoll_create1);
+	poke_reg(tracee, SYSARG_1, 0);
+	return 1;
+
+    case PR_eventfd:
+	set_sysnum(tracee, PR_eventfd2);
+	poke_reg(tracee, SYSARG_2, 0);
+	return 1;
+
+    case PR_inotify_init:
+	set_sysnum(tracee, PR_inotify_init1);
+	poke_reg(tracee, SYSARG_1, 0);
+	return 1;
+
+    case PR_signalfd:
+	set_sysnum(tracee, PR_signalfd4);
+	poke_reg(tracee, SYSARG_4, 0);
+	return 1;
+
+    case PR_accept:
+	set_sysnum(tracee, PR_accept4);
+	poke_reg(tracee, SYSARG_4, 0);
+	return 1;
+
+    case PR_poll:{
+	    int timeout_ms = (int) peek_reg(tracee, CURRENT, SYSARG_3);
+	    word_t ts_addr = 0;
+
+	    if (timeout_ms >= 0) {
+		struct timespec ts;
+		ts.tv_sec = timeout_ms / 1000;
+		ts.tv_nsec = (timeout_ms % 1000) * 1000000L;
+		ts_addr = alloc_mem(tracee, sizeof(ts));
+		if (ts_addr == 0)
+		    return -EFAULT;
+		status = write_data(tracee, ts_addr, &ts, sizeof(ts));
+		if (status < 0)
+		    return status;
+	    }
+	    set_sysnum(tracee, PR_ppoll);
+	    poke_reg(tracee, SYSARG_3, ts_addr);
+	    poke_reg(tracee, SYSARG_4, 0);
+	    poke_reg(tracee, SYSARG_5, 0);
+	    return 1;
+	}
+
+    default:
+	return 0;
+    }
+}
+
 /**
  * Translate the input arguments of the current @tracee's syscall in the
  * @tracee->pid process area. This function sets @tracee->status to
@@ -187,6 +412,11 @@ int translate_syscall_enter(Tracee *tracee)
 
     /* Translate input arguments. */
     syscall_number = get_sysnum(tracee, ORIGINAL);
+    status = pnix_rewrite_android_legacy(tracee);
+    if (status < 0)
+	goto end;
+    if (status > 0)
+	syscall_number = get_sysnum(tracee, CURRENT);
     switch (syscall_number) {
     default:
 	/* Nothing to do. */
@@ -425,7 +655,6 @@ int translate_syscall_enter(Tracee *tracee)
 #undef PEEK_WORD
 #undef POKE_WORD
 
-    case PR_access:
     case PR_acct:
     case PR_chmod:
     case PR_chown:

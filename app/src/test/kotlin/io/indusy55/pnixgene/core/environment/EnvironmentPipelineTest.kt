@@ -186,17 +186,23 @@ class EnvironmentPipelineTest {
   fun bootstrapSanitizesDnsAndInstallsExecutableBridgeHelpers() {
     val rootfs = temp.newFolder("bootstrap-rootfs")
     val token = "0123456789abcdef0123456789abcdef"
+    // Debian 13 LXC images ship /etc/resolv.conf as a dangling symlink into /run/systemd.
+    File(rootfs, "etc").mkdirs()
+    val resolvLink = File(rootfs, "etc/resolv.conf").toPath()
+    Files.createSymbolicLink(resolvLink, File("../run/systemd/resolve/stub-resolv.conf").toPath())
     RootfsBootstrap(
       rootfs,
       BootstrapConfig(bridgeToken = token, dnsServers = listOf("1.1.1.1; touch /tmp/pwned", "9.9.9.9", "2001:4860:4860::8888")),
     ).applyAll()
 
+    assertFalse("resolv.conf must be replaced with a regular file", Files.isSymbolicLink(resolvLink))
     val resolv = File(rootfs, "etc/resolv.conf").readText()
     assertTrue(resolv.contains("nameserver 9.9.9.9"))
     assertTrue(resolv.contains("nameserver 2001:4860:4860::8888"))
     assertFalse(resolv.contains("pwned"))
     assertTrue(File(rootfs, "etc/hosts").readText().contains("127.0.0.1 localhost"))
     assertTrue(File(rootfs, "etc/apt/sources.list.d/debian.sources").readText().contains("Suites: trixie trixie-updates"))
+    assertFalse(File(rootfs, "etc/apt/sources.list").readText().contains("deb "))
     assertEquals(token, File(rootfs, "etc/pnix/bridge.token").readText().trim())
     assertTrue(File(rootfs, ".l2s").isDirectory)
     for (helper in RootfsBootstrap.HELPER_NAMES) {

@@ -108,7 +108,7 @@ word_t detranslate_sysnum(Abi abi, Sysnum sysnum)
 
     /* Very special case.  */
     if (sysnum == PR_void)
-	return SYSCALL_AVOIDER;
+	return SYSCALL_NOOP;
 
     get_sysnums(abi, &sysnums);
 
@@ -127,8 +127,14 @@ word_t detranslate_sysnum(Abi abi, Sysnum sysnum)
  */
 Sysnum get_sysnum(const Tracee *tracee, RegVersion version)
 {
-    return translate_sysnum(get_abi(tracee),
-			    peek_reg(tracee, version, SYSARG_NUM));
+    word_t sysnum = peek_reg(tracee, version, SYSARG_NUM);
+
+    if (version == MODIFIED
+	&& sysnum == SYSCALL_NOOP
+	&& peek_reg(tracee, ORIGINAL, SYSARG_NUM) != SYSCALL_NOOP)
+	return PR_void;
+
+    return translate_sysnum(get_abi(tracee), sysnum);
 }
 
 /**

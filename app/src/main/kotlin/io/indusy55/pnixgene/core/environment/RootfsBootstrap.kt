@@ -1,6 +1,7 @@
 package io.indusy55.pnixgene.core.environment
 
 import java.io.File
+import java.nio.file.Files
 
 data class BootstrapConfig(
   val bridgeToken: String,
@@ -72,6 +73,12 @@ class RootfsBootstrap(
   }
 
   fun applyAptSources() {
+    // The LXC image ships /etc/apt/sources.list with the same suites; clear it so APT does not
+    // report duplicate targets or fetch every index twice.
+    writeFile(
+      "etc/apt/sources.list",
+      "# Managed by Pnixgene: Debian sources live in /etc/apt/sources.list.d/debian.sources\n",
+    )
     writeFile(
       "etc/apt/sources.list.d/debian.sources",
       """
@@ -128,6 +135,16 @@ class RootfsBootstrap(
 
   private fun writeFile(relativePath: String, content: String): File {
     val file = File(rootfsDir, relativePath)
+    val path = file.toPath()
+    // LXC images may ship managed files as symlinks (for example Debian 13's
+    // /etc/resolv.conf -> /run/systemd/resolve/stub-resolv.conf). Extraction rewrites those
+    // targets into the rootfs, where the target directory may not exist; writing through the
+    // dangling symlink then fails with ENOENT. Replace the link with a regular file instead.
+    if (Files.isSymbolicLink(path)) {
+      Files.deleteIfExists(path)
+    } else if (file.isDirectory) {
+      file.deleteRecursively()
+    }
     file.parentFile?.mkdirs()
     file.writeText(content, Charsets.UTF_8)
     return file
@@ -318,11 +335,22 @@ private val PNIX_BOOTSTRAP_DESKTOP_SCRIPT =
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
 
-    apt-get update
-    apt-get install -y --no-install-recommends \
+    # Recover from a previous package run interrupted by Android process death.
+    dpkg --configure -a || true
+
+    apt_get() {
+      apt-get -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=1 "$@"
+    }
+    apt_get update || echo "pnix-bootstrap-desktop: apt update failed; trying cached indexes"
+    if ! apt_get install -y --no-install-recommends \
       xwayland xterm x11-apps pulseaudio pulseaudio-utils socat \
-      libgl1-mesa-dri libegl1 libgles2 libwayland-client0 fonts-dejavu-core desktop-file-utils
-    apt-get install -y --no-install-recommends mousepad dbus-x11 || echo "pnix-bootstrap-desktop: optional packages skipped"
+      libgl1-mesa-dri libegl1 libgles2 libwayland-client0 fonts-dejavu-core desktop-file-utils; then
+      apt_get -f install -y --no-install-recommends || true
+      apt_get install -y --no-install-recommends \
+        xwayland xterm x11-apps pulseaudio pulseaudio-utils socat \
+        libgl1-mesa-dri libegl1 libgles2 libwayland-client0 fonts-dejavu-core desktop-file-utils
+    fi
+    apt_get install -y --no-install-recommends mousepad dbus-x11 || echo "pnix-bootstrap-desktop: optional packages skipped"
 
     APPS=/usr/local/share/applications
     mkdir -p "§APPS"

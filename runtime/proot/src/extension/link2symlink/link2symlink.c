@@ -7,6 +7,7 @@
 #include <sys/types.h>		/* lstat(2), */
 #include <sys/stat.h>		/* lstat(2), */
 #include <errno.h>		/* E*, */
+#include <fcntl.h>		/* AT_FDCWD, */
 #include <limits.h>		/* PATH_MAX, */
 
 #include "extension/extension.h"
@@ -503,9 +504,11 @@ link2symlink_callback(Extension *extension, ExtensionEvent event,
 		 * int rename(const char *oldpath, const char
 		 * *newpath); If newpath is a psuedo hard
 		 * link decrement the link count.
+		 *
+		 * PnixRoot rewrites rename(2) to renameat2(2), whose new path is arg 4.
 		 */
 
-		status = decrement_link_count(tracee, SYSARG_2);
+		status = decrement_link_count(tracee, SYSARG_4);
 		if (status < 0)
 		    return status;
 
@@ -533,9 +536,11 @@ link2symlink_callback(Extension *extension, ExtensionEvent event,
 		 * hard link count, if it is greater than 1,
 		 * otherwise delete the original file and
 		 * intermediate file too.
+		 *
+		 * PnixRoot rewrites unlink(2) to unlinkat(2), whose path is arg 2.
 		 */
 
-		status = decrement_link_count(tracee, SYSARG_1);
+		status = decrement_link_count(tracee, SYSARG_2);
 		if (status < 0)
 		    return status;
 
@@ -566,15 +571,24 @@ link2symlink_callback(Extension *extension, ExtensionEvent event,
 		 *
 		 * into:
 		 *
-		 * int symlink(const char *oldpath, const
-		 * char *newpath);
+		 * int symlink(const char *oldpath, const char
+		 * *newpath);
+		 *
+		 * PnixRoot rewrites link(2) to linkat(2) before this hook runs.
 		 */
 
-		status = move_and_symlink_path(tracee, SYSARG_1);
+		status = move_and_symlink_path(tracee, SYSARG_2);
 		if (status < 0)
 		    return status;
 
-		set_sysnum(tracee, PR_symlink);
+		{
+		    word_t target = peek_reg(tracee, CURRENT, SYSARG_2);
+		    word_t linkpath = peek_reg(tracee, CURRENT, SYSARG_4);
+		    poke_reg(tracee, SYSARG_1, target);
+		    poke_reg(tracee, SYSARG_2, (word_t) AT_FDCWD);
+		    poke_reg(tracee, SYSARG_3, linkpath);
+		}
+		set_sysnum(tracee, PR_symlinkat);
 		break;
 
 	    case PR_linkat:
@@ -601,12 +615,14 @@ link2symlink_callback(Extension *extension, ExtensionEvent event,
 		if (status < 0)
 		    return status;
 
-		poke_reg(tracee, SYSARG_1,
-			 peek_reg(tracee, CURRENT, SYSARG_2));
-		poke_reg(tracee, SYSARG_2,
-			 peek_reg(tracee, CURRENT, SYSARG_4));
-
-		set_sysnum(tracee, PR_symlink);
+		{
+		    word_t target = peek_reg(tracee, CURRENT, SYSARG_2);
+		    word_t linkpath = peek_reg(tracee, CURRENT, SYSARG_4);
+		    poke_reg(tracee, SYSARG_1, target);
+		    poke_reg(tracee, SYSARG_2, (word_t) AT_FDCWD);
+		    poke_reg(tracee, SYSARG_3, linkpath);
+		}
+		set_sysnum(tracee, PR_symlinkat);
 		break;
 
 	    default:
@@ -619,9 +635,20 @@ link2symlink_callback(Extension *extension, ExtensionEvent event,
 	    return handle_sysexit_end(TRACEE(extension));
 	}
 
-    case TRANSLATED_PATH:
-	translated_path((char *) data1);
-	return 0;
+    case TRANSLATED_PATH:{
+	    /*
+	     * Path operations on a faked hard link must keep seeing the
+	     * link's own name instead of its backing final file.
+	     */
+	    Sysnum sysnum = get_sysnum(TRACEE(extension), ORIGINAL);
+	    if (sysnum == PR_unlink || sysnum == PR_unlinkat
+		|| sysnum == PR_link || sysnum == PR_linkat
+		|| sysnum == PR_rename || sysnum == PR_renameat
+		|| sysnum == PR_renameat2)
+		return 0;
+	    translated_path((char *) data1);
+	    return 0;
+	}
 
     default:
 	return 0;
