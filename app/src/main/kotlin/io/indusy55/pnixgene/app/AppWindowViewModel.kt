@@ -152,8 +152,9 @@ class AppWindowViewModel(application: Application) : AndroidViewModel(applicatio
               runCatching {
                   val bootstrap =
                     RootfsBootstrap(File(environment.rootfsPath), BootstrapConfig(bridgeToken = graph.bridgeToken))
-                  bootstrap.applyBridge()
-                  bootstrap.applyNetwork()
+                    bootstrap.applyAptSandbox()
+                    bootstrap.applyBridge()
+                    bootstrap.applyNetwork()
                 }
                 .onFailure { error ->
                   appendLog(processGen, "[bootstrap] ${error.message ?: error.javaClass.simpleName}")

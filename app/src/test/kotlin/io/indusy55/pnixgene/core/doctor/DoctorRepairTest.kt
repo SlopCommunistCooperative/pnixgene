@@ -133,6 +133,7 @@ class DoctorRepairTest {
     assertTrue(File(root, "etc/resolv.conf").readText().contains("nameserver 9.9.9.9"))
     assertTrue(File(root, "etc/hosts").readText().contains("127.0.0.1 localhost"))
     assertTrue(File(root, "etc/apt/sources.list.d/debian.sources").readText().contains("trixie"))
+    assertTrue(File(root, "etc/apt/apt.conf.d/99pnix-sandbox").readText().contains("APT::Sandbox::User \"root\""))
     assertTrue(File(root, "usr/local/bin/xdg-open").canExecute())
     assertEquals(token, File(root, "etc/pnix/bridge.token").readText().trim())
     assertTrue(File(root, ".l2s").isDirectory)

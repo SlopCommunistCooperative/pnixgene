@@ -146,7 +146,10 @@ class EnvironmentDoctor(
     val hasTrixie = files.any { file ->
       runCatching { file.readText() }.getOrDefault("").contains("trixie", ignoreCase = true)
     }
-    return if (hasTrixie) {
+    val sandbox = File(rootfsDir, "etc/apt/apt.conf.d/99pnix-sandbox")
+    val hasRootSandbox =
+      sandbox.isFile && runCatching { sandbox.readText() }.getOrDefault("").contains("APT::Sandbox::User \"root\"")
+    return if (hasTrixie && hasRootSandbox) {
       HealthFinding(HealthCheckId.APT_SOURCES, HealthSeverity.OK)
     } else {
       HealthFinding(HealthCheckId.APT_SOURCES, HealthSeverity.WARN, repairable = true)

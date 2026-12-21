@@ -97,6 +97,22 @@ class RootfsBootstrap(
       """
         .trimIndent() + "\n",
     )
+    applyAptSandbox()
+  }
+
+  /**
+   * APT's HTTP(S) methods drop privileges to `_apt` via setgroups/setgid. Inside PnixRoot's
+   * fake-root namespace those calls fail with "Could not switch group" before any package is
+   * fetched. Keep the APT methods at the guest root identity; packages are still authenticated
+   * by the Debian archive keyring.
+   */
+  fun applyAptSandbox() {
+    File(rootfsDir, "etc/apt/apt.conf.d").mkdirs()
+    writeFile(
+      "etc/apt/apt.conf.d/99pnix-sandbox",
+      "// Managed by Pnixgene: PnixRoot fake-root cannot drop APT methods to the _apt user.\n" +
+        "APT::Sandbox::User \"root\";\n",
+    )
   }
 
   fun applyBridge() {
@@ -119,8 +135,9 @@ class RootfsBootstrap(
     writeExecutable("usr/local/bin/pnix-clipboard", PNIX_CLIPBOARD_SCRIPT)
     writeExecutable("usr/local/bin/pnix-audio-up", PNIX_AUDIO_UP_SCRIPT)
     writeExecutable("usr/local/bin/pnix-audio-stop", PNIX_AUDIO_STOP_SCRIPT)
-    writeExecutable("usr/local/bin/pnix-audio-session", PNIX_AUDIO_SESSION_SCRIPT)
+    writeExecutable("usr/local/bin/pnix-audio-session", loadGuestText("pnix-audio-session.sh"))
     writeExecutable("usr/local/bin/pnix-bootstrap-desktop", PNIX_BOOTSTRAP_DESKTOP_SCRIPT)
+    installAuditShim()
     // Debian's Chromium launcher sources /etc/chromium.d/* before exec. PRoot presents a fake
     // uid 0 inside Android's app sandbox, which Chromium's SUID/namespace sandbox rejects.
     writeFile("etc/chromium.d/pnixgene", PNIX_CHROMIUM_FLAGS)
@@ -129,6 +146,60 @@ class RootfsBootstrap(
   fun applyProfile() {
     writeFile("etc/profile.d/pnix.sh", PROFILE_SCRIPT)
   }
+
+  /**
+   * Debian's shadow tools abort when NETLINK_AUDIT is denied by Android SELinux. Install the
+   * freestanding libaudit interposer so groupadd/useradd post-install scripts work under PnixRoot.
+   */
+  private fun installAuditShim() {
+    val abi = detectGuestAbi()
+    val bytes =
+      loadGuestBytes("audit/$abi/libpnix-audit.bin")
+        ?: error("Missing packaged guest audit shim for $abi")
+    val target = File(rootfsDir, "usr/local/lib/libpnix-audit.so")
+    target.parentFile?.mkdirs()
+    target.writeBytes(bytes)
+    target.setReadable(true, false)
+    target.setWritable(true, true)
+    writeFile("etc/ld.so.preload", "/usr/local/lib/libpnix-audit.so\n")
+  }
+
+  /**
+   * Chooses the shim matching the extracted rootfs ABI from ELF e_machine bytes. Fresh test
+   * roots without a Debian userspace default to the primary ARM64 target.
+   */
+  private fun detectGuestAbi(): String {
+    val header = ByteArray(20)
+    for (relative in listOf("usr/bin/dpkg", "bin/sh", "usr/bin/env", "bin/bash")) {
+      val binary = File(rootfsDir, relative)
+      if (!binary.isFile) continue
+      val read = runCatching { binary.inputStream().use { it.read(header) } }.getOrDefault(-1)
+      if (read < 20) continue
+      if (
+        header[0].toInt() != 0x7f ||
+          header[1].toInt() != 'E'.code ||
+          header[2].toInt() != 'L'.code ||
+          header[3].toInt() != 'F'.code
+      ) {
+        continue
+      }
+      val machine = (header[18].toInt() and 0xff) or ((header[19].toInt() and 0xff) shl 8)
+      when (machine) {
+        0x3e -> return "x86_64"
+        0xb7 -> return "arm64-v8a"
+      }
+    }
+    return "arm64-v8a"
+  }
+
+  private fun loadGuestText(name: String): String =
+    loadGuestBytes(name)?.toString(Charsets.UTF_8)
+      ?: error("Missing packaged guest resource: $name")
+
+  private fun loadGuestBytes(name: String): ByteArray? =
+    RootfsBootstrap::class.java
+      .getResourceAsStream("/io/indusy55/pnixgene/guest/$name")
+      ?.use { it.readBytes() }
 
   private fun writeExecutable(relativePath: String, content: String): File {
     val file = writeFile(relativePath, content)
@@ -327,89 +398,6 @@ private val PNIX_AUDIO_UP_SCRIPT =
     """,
   )
 
-/**
- * Runs one Desktop Entry application with its own private PulseAudio server bridged to the
- * host Android AudioTrack/AudioRecord loopback endpoints. One instance per launched app avoids
- * PRoot tracer lifetimes and lets multiple multi-window slots output audio concurrently.
- */
-private val PNIX_AUDIO_SESSION_SCRIPT =
-  RootfsBootstrap.sh(
-    """
-    #!/bin/bash
-    # Usage: pnix-audio-session <guest-executable> [args...]  (PNIX_PULSE_PORT selects TCP port)
-    set -u
-    PORT="§{PNIX_PULSE_PORT:-}"
-    if [ -z "§PORT" ]; then
-      exec "§@"
-    fi
-    export PULSE_SERVER="tcp:127.0.0.1:§PORT"
-    # PRoot syscall tracing plus software rendering delays guest audio threads. At 30 ms the
-    # null sink block (~7.5 ms) and app sink-input buffer (~15 ms) starved regularly, so the
-    # monitor emitted exact-zero gaps (up to 30 ms) into the Android bridge. 300 ms keeps the
-    # null-sink clock block around 130 ms and the app sink-input buffer around 170 ms.
-    export PULSE_LATENCY_MSEC="§{PULSE_LATENCY_MSEC:-300}"
-    RUNTIME="§{XDG_RUNTIME_DIR:-/tmp}/pnix-audio-§PORT"
-    mkdir -p "§RUNTIME" 2>/dev/null || true
-    chmod 700 "§RUNTIME" 2>/dev/null || true
-    LOG="/tmp/pnix-audio-§PORT.log"
-    PULSE_PID=""
-    PLAY_PID=""
-    MIC_PID=""
-    APP_PID=""
-
-    cleanup() {
-      trap - EXIT INT TERM HUP
-      if [ -n "§APP_PID" ]; then kill "§APP_PID" 2>/dev/null || true; fi
-      for pid in "§PLAY_PID" "§MIC_PID"; do
-        if [ -n "§pid" ]; then
-          kill -TERM -- "-§pid" 2>/dev/null || kill "§pid" 2>/dev/null || true
-        fi
-      done
-      if [ -n "§PULSE_PID" ]; then kill "§PULSE_PID" 2>/dev/null || true; fi
-      wait 2>/dev/null || true
-    }
-    trap cleanup EXIT INT TERM HUP
-
-    command -v pulseaudio >/dev/null 2>&1 || { exec "§@"; }
-    pulseaudio --daemonize=no --exit-idle-time=-1 \
-      --load="module-native-protocol-tcp listen=127.0.0.1 port=§PORT auth-anonymous=1 auth-ip-acl=127.0.0.1/32" \
-      >"§LOG" 2>&1 &
-    PULSE_PID=§!
-
-    READY=0
-    for i in §(seq 1 60); do
-      if pactl info >/dev/null 2>&1; then READY=1; break; fi
-      if ! kill -0 "§PULSE_PID" 2>/dev/null; then break; fi
-      sleep 0.1
-    done
-    if [ "§READY" = "1" ]; then
-      if command -v pactl >/dev/null 2>&1; then
-        pactl load-module module-null-sink sink_name=pnix_output sink_properties=device.description=PnixOutput rate=48000 channels=2 format=s16le >/dev/null 2>&1 || true
-        pactl load-module module-null-sink sink_name=pnix_input sink_properties=device.description=PnixInput rate=48000 channels=2 format=s16le >/dev/null 2>&1 || true
-        pactl set-default-sink pnix_output >/dev/null 2>&1 || true
-        pactl set-default-source pnix_input.monitor >/dev/null 2>&1 || true
-      fi
-      if command -v parec >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
-        setsid bash -c 'exec 2>/dev/null; parec --device=pnix_output.monitor --format=s16le --rate=48000 --channels=2 --latency-msec=200 | socat - TCP:127.0.0.1:47616,forever,interval=1' &
-        PLAY_PID=§!
-      fi
-      if command -v pacat >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
-        setsid bash -c 'exec 2>/dev/null; socat TCP:127.0.0.1:47617,forever,interval=1 - | pacat --playback --device=pnix_input --format=s16le --rate=48000 --channels=1 --latency-msec=200' &
-        MIC_PID=§!
-      fi
-    else
-      echo "pnix-audio-session: PulseAudio bridge failed on TCP §PORT" >&2
-    fi
-
-    "§@" &
-    APP_PID=§!
-    wait "§APP_PID"
-    STATUS=§?
-    APP_PID=""
-    exit "§STATUS"
-    """,
-  )
-
 private val PNIX_AUDIO_STOP_SCRIPT =
   RootfsBootstrap.sh(
     """
@@ -444,6 +432,8 @@ private val PNIX_BOOTSTRAP_DESKTOP_SCRIPT =
     # Desktop Entry files for the installed starters.
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
+    # adb shell exports TMPDIR=/data/local/tmp, which does not exist inside the guest rootfs.
+    export TMPDIR=/tmp TMP=/tmp TEMP=/tmp
 
     # Recover from a previous package run interrupted by Android process death.
     dpkg --configure -a || true
@@ -452,7 +442,7 @@ private val PNIX_BOOTSTRAP_DESKTOP_SCRIPT =
       apt-get -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=1 "$@"
     }
     apt_get update || echo "pnix-bootstrap-desktop: apt update failed; trying cached indexes"
-    DESKTOP_PACKAGES="xwayland xterm x11-apps pulseaudio pulseaudio-utils socat libgl1-mesa-dri libegl1 libgles2 libwayland-client0 desktop-file-utils locales fontconfig fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji"
+    DESKTOP_PACKAGES="xwayland xterm x11-apps pipewire pipewire-pulse wireplumber pipewire-alsa pulseaudio-utils socat libgl1-mesa-dri libegl1 libgles2 libwayland-client0 desktop-file-utils locales fontconfig fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji"
     if ! apt_get install -y --no-install-recommends §DESKTOP_PACKAGES; then
       apt_get -f install -y --no-install-recommends || true
       apt_get install -y --no-install-recommends §DESKTOP_PACKAGES

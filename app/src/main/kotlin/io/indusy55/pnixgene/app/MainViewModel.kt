@@ -147,6 +147,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               File(environment.rootfsPath),
               BootstrapConfig(bridgeToken = graph.bridgeToken, dnsServers = graph.dnsServers),
             )
+          bootstrap.applyAptSandbox()
           bootstrap.applyBridge()
           bootstrap.applyProfile()
         }

@@ -222,6 +222,7 @@ class WorkbenchViewModel(application: Application) : AndroidViewModel(applicatio
                 runCatching {
                     val bootstrap =
                       RootfsBootstrap(File(rootfsPath), BootstrapConfig(bridgeToken = graph.bridgeToken))
+                    bootstrap.applyAptSandbox()
                     bootstrap.applyBridge()
                     bootstrap.applyNetwork()
                   }

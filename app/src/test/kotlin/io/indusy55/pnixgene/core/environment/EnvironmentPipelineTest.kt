@@ -203,6 +203,9 @@ class EnvironmentPipelineTest {
     assertTrue(File(rootfs, "etc/hosts").readText().contains("127.0.0.1 localhost"))
     assertTrue(File(rootfs, "etc/apt/sources.list.d/debian.sources").readText().contains("Suites: trixie trixie-updates"))
     assertFalse(File(rootfs, "etc/apt/sources.list").readText().contains("deb "))
+    assertTrue(
+      File(rootfs, "etc/apt/apt.conf.d/99pnix-sandbox").readText().contains("APT::Sandbox::User \"root\""),
+    )
     assertEquals(token, File(rootfs, "etc/pnix/bridge.token").readText().trim())
     assertTrue(File(rootfs, ".l2s").isDirectory)
     for (helper in RootfsBootstrap.HELPER_NAMES) {

@@ -111,6 +111,10 @@ object ProotCommandBuilder {
     env["TERM"] = "xterm-256color"
     env["LANG"] = "C.UTF-8"
     env["PATH"] = GUEST_PATH
+    // Android's adb shell exports TMPDIR=/data/local/tmp, which is not bound in the guest.
+    env["TMPDIR"] = "/tmp"
+    env["TMP"] = "/tmp"
+    env["TEMP"] = "/tmp"
     env["XDG_SESSION_TYPE"] = "wayland"
     env["XDG_CURRENT_DESKTOP"] = "pnixgene"
     env["XDG_SESSION_DESKTOP"] = "pnixgene"
