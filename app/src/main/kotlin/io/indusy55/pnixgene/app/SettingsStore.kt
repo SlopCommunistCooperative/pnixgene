@@ -2,6 +2,7 @@ package io.indusy55.pnixgene.app
 
 import android.content.SharedPreferences
 import io.indusy55.pnixgene.core.model.DisplayResolution
+import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.core.session.WindowSlots
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,12 @@ class SettingsStore(private val prefs: SharedPreferences) {
     )
   val displayResolution: StateFlow<DisplayResolution> = _displayResolution.asStateFlow()
 
+  private val _displayScale =
+    MutableStateFlow(
+      DisplayScale.fromStored(prefs.getString(KEY_DISPLAY_SCALE, DisplayScale.NORMAL.name)),
+    )
+  val displayScale: StateFlow<DisplayScale> = _displayScale.asStateFlow()
+
   fun setLaunchMode(mode: LaunchMode) {
     prefs.edit().putString(KEY_LAUNCH_MODE, mode.name).apply()
     _launchMode.value = mode
@@ -41,6 +48,11 @@ class SettingsStore(private val prefs: SharedPreferences) {
     _displayResolution.value = resolution
   }
 
+  fun setDisplayScale(scale: DisplayScale) {
+    prefs.edit().putString(KEY_DISPLAY_SCALE, scale.name).apply()
+    _displayScale.value = scale
+  }
+
   /** Reserves the next multi-window slot (1..4) across all app processes. */
   @Synchronized
   fun allocateWindowSlot(): Int {
@@ -53,6 +65,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
     const val KEY_LAUNCH_MODE = "launch_mode"
     const val KEY_AUDIO_ENABLED = "audio_bridge_enabled"
     const val KEY_DISPLAY_RESOLUTION = "display_resolution"
+    const val KEY_DISPLAY_SCALE = "display_scale"
     const val KEY_WINDOW_SEQUENCE = "multi_window_sequence"
   }
 }

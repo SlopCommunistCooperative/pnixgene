@@ -5,11 +5,11 @@
 #   app/src/main/jniLibs/arm64-v8a/libpnix-proot.so
 #   app/src/main/jniLibs/arm64-v8a/libpnix-loader.so
 #   app/src/main/jniLibs/arm64-v8a/libpnix-xwayland.so
-#   app/src/main/jniLibs/arm64-v8a/libpnix-pty.so
+#   app/src/main/jniLibs/arm64-v8a/libtermux.so
 #   app/src/main/jniLibs/x86_64/libpnix-proot.so
 #   app/src/main/jniLibs/x86_64/libpnix-loader.so
 #   app/src/main/jniLibs/x86_64/libpnix-xwayland.so
-#   app/src/main/jniLibs/x86_64/libpnix-pty.so
+#   app/src/main/jniLibs/x86_64/libtermux.so
 #
 # Requirements: Android NDK r26+ (r30 tested), curl, tar, rsync, autoconf-free talloc waf build.
 set -euo pipefail
@@ -158,12 +158,13 @@ for pair in "arm64:arm64-v8a:aarch64-linux-android${API_LEVEL}" "x86_64:x86_64:x
   "$TOOLCHAIN/bin/${target}-clang" -O2 -fPIE -pie -Wall -Wextra \
     -o "$OUT_DIR/$abi/libpnix-xwayland.so" "$ROOT/runtime/xwayland/pnix_xwayland.c"
   chmod 755 "$OUT_DIR/$abi/libpnix-xwayland.so"
-  "$TOOLCHAIN/bin/${target}-clang" -O2 -shared -fPIC -Wall -Wextra \
+  "$TOOLCHAIN/bin/${target}-clang" -O2 -shared -fPIC -D_GNU_SOURCE -Wall -Wextra \
     -Wl,-z,max-page-size=16384 \
-    -o "$OUT_DIR/$abi/libpnix-pty.so" "$ROOT/app/src/main/jni/pnix_pty.c"
-  chmod 755 "$OUT_DIR/$abi/libpnix-pty.so"
+    -o "$OUT_DIR/$abi/libtermux.so" \
+    "$ROOT/third_party/termux/terminal-emulator/src/main/jni/termux.c"
+  chmod 755 "$OUT_DIR/$abi/libtermux.so"
   file "$OUT_DIR/$abi/libpnix-proot.so" "$OUT_DIR/$abi/libpnix-loader.so" \
-    "$OUT_DIR/$abi/libpnix-xwayland.so" "$OUT_DIR/$abi/libpnix-pty.so"
+    "$OUT_DIR/$abi/libpnix-xwayland.so" "$OUT_DIR/$abi/libtermux.so"
 done
 
 echo ""

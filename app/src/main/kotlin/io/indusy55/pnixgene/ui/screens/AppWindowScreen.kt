@@ -7,17 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,8 +41,10 @@ import io.indusy55.pnixgene.app.PreparedCompositor
 import io.indusy55.pnixgene.app.WaylandNative
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.model.DisplayResolution
+import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.PnixEnvironment
-import io.indusy55.pnixgene.ui.components.CompositorViewport
+import io.indusy55.pnixgene.ui.components.ApplyImmersiveMode
+import io.indusy55.pnixgene.ui.components.DisplaySafeArea
 import io.indusy55.pnixgene.ui.components.ErrorNotice
 import io.indusy55.pnixgene.ui.components.Eyebrow
 import io.indusy55.pnixgene.ui.components.PnixCard
@@ -57,15 +54,15 @@ import io.indusy55.pnixgene.ui.components.PnixLogo
 import io.indusy55.pnixgene.ui.components.PrimaryButton
 import io.indusy55.pnixgene.ui.components.RoundIconButton
 import io.indusy55.pnixgene.ui.components.SecondaryButton
+import io.indusy55.pnixgene.ui.components.WaylandCompositorSurface
+import io.indusy55.pnixgene.ui.components.WaylandKeyboardController
+import io.indusy55.pnixgene.ui.components.rememberCompositorSession
 import io.indusy55.pnixgene.ui.launchErrorMessage
 import io.indusy55.pnixgene.ui.theme.MonoSmallStyle
 import io.indusy55.pnixgene.ui.theme.PnixColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nu.shel.wldroid.compositor.CompositorState
-import nu.shel.wldroid.ui.CompositorKeyboardController
-import nu.shel.wldroid.ui.CompositorSurface
-import nu.shel.wldroid.ui.rememberCompositorSurfaceState
 
 /**
  * One Android window of multi-window mode. The Activity runs in its own slot process holding a
@@ -78,6 +75,7 @@ fun AppWindowScreen(
   viewModel: AppWindowViewModel,
   state: AppWindowUiState,
   resolution: DisplayResolution = DisplayResolution.AUTO,
+  displayScale: DisplayScale = DisplayScale.NORMAL,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -108,7 +106,8 @@ fun AppWindowScreen(
       .onFailure { prepareError = it.message ?: it.javaClass.simpleName }
   }
 
-  Box(modifier = modifier.fillMaxSize().background(PnixColors.Ink)) {
+  ApplyImmersiveMode(enabled = true)
+  DisplaySafeArea(modifier = modifier.fillMaxSize().background(PnixColors.Ink)) {
     when {
       !nativeAvailable ->
         WindowErrorScaffold(
@@ -175,6 +174,7 @@ fun AppWindowScreen(
             viewModel = viewModel,
             state = state,
             resolution = resolution,
+            displayScale = displayScale,
             onClose = onClose,
           )
         }
@@ -191,7 +191,7 @@ private fun WindowLoadingScaffold(
   onClose: () -> Unit,
 ) {
   Box(
-    modifier = Modifier.fillMaxSize().background(PnixColors.Ink).windowInsetsPadding(WindowInsets.safeDrawing),
+    modifier = Modifier.fillMaxSize().background(PnixColors.Ink),
   ) {
     RoundIconButton(
       icon = PnixIcons.Close,
@@ -236,7 +236,7 @@ private fun WindowErrorScaffold(
   onSecondary: (() -> Unit)?,
 ) {
   Box(
-    modifier = Modifier.fillMaxSize().background(PnixColors.Ink).windowInsetsPadding(WindowInsets.safeDrawing),
+    modifier = Modifier.fillMaxSize().background(PnixColors.Ink),
   ) {
     PnixCard(
       modifier = Modifier.align(Alignment.Center).widthIn(max = 460.dp).padding(20.dp),
@@ -287,47 +287,51 @@ private fun AppWindowCompositorHost(
   viewModel: AppWindowViewModel,
   state: AppWindowUiState,
   resolution: DisplayResolution,
+  displayScale: DisplayScale,
   onClose: () -> Unit,
 ) {
   val context = LocalContext.current
   val graph = remember(context) { (context.applicationContext as PnixgeneApp).graph }
-  var keyboardController by remember { mutableStateOf<CompositorKeyboardController?>(null) }
-  val surfaceState = rememberCompositorSurfaceState(prepared.config)
-  val compositorState by surfaceState.compositorState.collectAsStateWithLifecycle()
-  val clientCount by surfaceState.clientCount.collectAsStateWithLifecycle()
-  val keyboardVisible by surfaceState.isKeyboardVisible.collectAsStateWithLifecycle()
+  var keyboardController by remember { mutableStateOf<WaylandKeyboardController?>(null) }
+  var runtimeError by remember { mutableStateOf<String?>(null) }
+  val session = rememberCompositorSession(prepared.config)
+  val compositorState by session.state.collectAsStateWithLifecycle()
   val sessionToken = remember(prepared) { System.nanoTime() }
 
   LaunchedEffect(compositorState) {
     if (compositorState == CompositorState.RUNNING) {
-      graph.waylandBridge.endpointFor(surfaceState.session, prepared)?.let { endpoint ->
+      graph.waylandBridge.endpointFor(session, prepared)?.let { endpoint ->
         viewModel.onEndpointReady(generation, sessionToken, endpoint)
       }
     }
   }
 
   Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-    CompositorViewport(resolution = resolution, modifier = Modifier.fillMaxSize()) {
-      CompositorSurface(
-        modifier = Modifier.fillMaxSize(),
-        config = prepared.config,
-        surfaceState = surfaceState,
-        onKeyboardControllerChange = { keyboardController = it },
-        showKeyboardFab = false,
-        enableViewportGestures = false,
-      )
-    }
+    WaylandCompositorSurface(
+      session = session,
+      resolution = resolution,
+      displayScale = displayScale,
+      onKeyboardControllerChange = { keyboardController = it },
+      onRuntimeError = { runtimeError = it },
+      modifier = Modifier.fillMaxSize(),
+    )
 
-    if (!keyboardVisible) {
-      RoundIconButton(
-        icon = PnixIcons.Keyboard,
-        contentDescription = stringResource(R.string.window_keyboard),
-        onClick = { keyboardController?.toggle() },
-        tint = PnixColors.Cyan,
-        background = PnixColors.Ink.copy(alpha = 0.82f),
-        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(12.dp),
-      )
-    }
+    RoundIconButton(
+      icon = PnixIcons.Keyboard,
+      contentDescription = stringResource(R.string.window_keyboard),
+      onClick = { keyboardController?.show() },
+      tint = PnixColors.Cyan,
+      background = PnixColors.Ink.copy(alpha = 0.82f),
+      modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+    )
+    RoundIconButton(
+      icon = PnixIcons.Close,
+      contentDescription = stringResource(R.string.window_close),
+      onClick = onClose,
+      tint = PnixColors.Coral,
+      background = PnixColors.Ink.copy(alpha = 0.82f),
+      modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+    )
 
     if (state.launching) {
       Surface(
@@ -357,10 +361,17 @@ private fun AppWindowCompositorHost(
         Modifier
           .align(Alignment.BottomCenter)
           .fillMaxWidth()
-          .navigationBarsPadding()
           .padding(horizontal = 12.dp, vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+      if (runtimeError != null) {
+        ErrorNotice(
+          title = stringResource(R.string.window_error_title),
+          body = runtimeError.orEmpty(),
+          actionText = stringResource(R.string.action_dismiss),
+          onAction = { runtimeError = null },
+        )
+      }
       val launchError = state.launchError
       if (launchError != null) {
         ErrorNotice(

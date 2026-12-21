@@ -96,6 +96,7 @@ fun EnvironmentDetailScreen(
   onRepair: (Set<HealthCheckId>?) -> Unit,
   onRunDpkgRepair: () -> Unit,
   onInstallDesktopPackages: () -> Unit,
+  onInstallDeb: () -> Unit = {},
   onDismissPackageTask: () -> Unit,
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
@@ -233,6 +234,47 @@ fun EnvironmentDetailScreen(
           PrimaryButton(
             text = stringResource(R.string.environment_detail_bootstrap_action),
             onClick = onInstallDesktopPackages,
+            enabled = !taskRunning,
+            icon = PnixIcons.Download,
+          )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        PnixCard(modifier = Modifier.fillMaxWidth(), borderColor = PnixColors.Cyan.copy(alpha = 0.2f)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier =
+                Modifier
+                  .size(38.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(PnixColors.Cyan.copy(alpha = 0.13f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = PnixIcons.FolderOpen,
+                contentDescription = null,
+                tint = PnixColors.Cyan,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+              text = stringResource(R.string.environment_detail_deb_title),
+              style = MaterialTheme.typography.titleMedium,
+              color = PnixColors.Text,
+              modifier = Modifier.weight(1f),
+            )
+          }
+          Spacer(Modifier.height(10.dp))
+          Text(
+            text = stringResource(R.string.environment_detail_deb_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = PnixColors.Muted,
+          )
+          Spacer(Modifier.height(14.dp))
+          SecondaryButton(
+            text = stringResource(R.string.environment_detail_deb_action),
+            onClick = onInstallDeb,
             enabled = !taskRunning,
             icon = PnixIcons.Download,
           )
@@ -580,6 +622,7 @@ private fun EnvironmentDetailPreview() {
       environment = Samples.environment,
       report = Samples.health,
       packageTask = null,
+      onInstallDeb = {},
       onBack = {},
       onOpenTerminal = {},
       onOpenWorkbench = {},

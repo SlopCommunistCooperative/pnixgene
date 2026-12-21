@@ -336,8 +336,11 @@
     <string name="settings_subtitle">Windows, Android bridges and runtime details</string>
     <string name="settings_launch_mode_title">Launch mode</string>
     <string name="settings_display_resolution_title">Display resolution</string>
-    <string name="settings_display_resolution_body">Logical resolution of the Wayland/X11 desktop inside GUI apps. Fixed resolutions keep guest windows sharp at that size and are scaled with letterboxing to fit the Android window; Auto follows the window size.</string>
+    <string name="settings_display_resolution_body">Logical resolution of the Wayland/X11 desktop inside GUI apps. Fixed resolutions keep guest windows sharp at that size and are scaled with letterboxing to fit the Android window; Auto follows the window size and aspect ratio. Phone presets rotate with the viewport.</string>
     <string name="settings_display_resolution_current">Guest display: %1$s</string>
+    <string name="settings_display_scale_title">Display scale</string>
+    <string name="settings_display_scale_body">Wayland output scale (fractional-scale protocol): enlarges app UI and text without lowering physical resolution. 1× keeps the selected resolution at 1:1.</string>
+    <string name="settings_display_scale_current">Output scale: %1$s (%2$d%%)</string>
     <string name="display_resolution_auto">Auto</string>
     <string name="settings_launch_mode_body">Controls where guest apps appear when launched from the catalog, dashboard or pinned shortcuts.</string>
     <string name="settings_mode_single_title">Single-app mode</string>
@@ -377,6 +380,26 @@
     <string name="settings_about_version">Pnixgene %1$s · io.indusy55.pnixgene</string>
     <string name="settings_about_oss">Wayland compositor: WLDroid (MIT) · XZ/Commons Compress (Apache-2.0) · PRoot (GPL-2.0)</string>
     <string name="settings_bridge_foreground_hint">Bridges run while a Pnixgene window is visible.</string>
+
+    <!-- Debian package installer -->
+    <string name="deb_title">Install .deb package</string>
+    <string name="deb_subtitle">Install a Debian package inside a PnixRoot environment with repository dependency resolution.</string>
+    <string name="deb_reading">Reading .deb package…</string>
+    <string name="deb_ready">Ready</string>
+    <string name="deb_installed">Installed</string>
+    <string name="deb_failed">Failed</string>
+    <string name="deb_choose_environment">Target environment</string>
+    <string name="deb_install_action">Install package</string>
+    <string name="deb_retry_install">Retry installation</string>
+    <string name="deb_installing">Installing with apt-get and dpkg…</string>
+    <string name="deb_log_title">Package manager log</string>
+    <string name="deb_success_body">The package and its missing dependencies were installed into the selected Debian environment.</string>
+    <string name="deb_no_environment">No Debian environment is installed yet. Install Debian 13 in Pnixgene first.</string>
+    <string name="deb_done">Done</string>
+    <string name="deb_open_app">Open Pnixgene</string>
+    <string name="environment_detail_deb_title">Debian package (.deb)</string>
+    <string name="environment_detail_deb_body">Install a local .deb into this environment. APT resolves and downloads its repository dependencies, then runs noninteractive dpkg configuration.</string>
+    <string name="environment_detail_deb_action">Install .deb package</string>
 
     <!-- Shortcut trampoline -->
     <string name="shortcut_missing">The pinned app is unavailable. Open Pnixgene and try again.</string>

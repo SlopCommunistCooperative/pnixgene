@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.indusy55.pnixgene.PnixgeneApp
 import io.indusy55.pnixgene.R
@@ -18,6 +19,7 @@ import io.indusy55.pnixgene.app.CatalogUiState
 import io.indusy55.pnixgene.app.MainViewModel
 import io.indusy55.pnixgene.bridge.BridgeStatus
 import io.indusy55.pnixgene.core.model.DisplayResolution
+import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.runtime.PnixRuntime
 import io.indusy55.pnixgene.terminal.TerminalSessionManager
@@ -42,6 +44,7 @@ class PnixUiBehaviorTest {
   fun settingsScreenForwardsLaunchModeAndAudioToggle() {
     val modeChanges = mutableListOf<LaunchMode>()
     val resolutionChanges = mutableListOf<DisplayResolution>()
+    val scaleChanges = mutableListOf<DisplayScale>()
     val audioChanges = mutableListOf<Boolean>()
     composeRule.setContent {
       PnixgeneTheme(darkTheme = true, dynamicColor = false) {
@@ -49,6 +52,8 @@ class PnixUiBehaviorTest {
           launchMode = LaunchMode.MULTI_WINDOW,
           displayResolution = DisplayResolution.AUTO,
           onSetDisplayResolution = { resolutionChanges += it },
+          displayScale = DisplayScale.NORMAL,
+          onSetDisplayScale = { scaleChanges += it },
           audioEnabled = false,
           audioStatus = BridgeStatus(),
           micGranted = false,
@@ -70,11 +75,16 @@ class PnixUiBehaviorTest {
       .onNodeWithText(DisplayResolution.FHD.label)
       .performScrollTo()
       .performClick()
+    composeRule
+      .onNodeWithText(DisplayScale.LARGE.label)
+      .performScrollTo()
+      .performClick()
     composeRule.onNode(isToggleable()).performScrollTo().performClick()
 
     composeRule.runOnIdle {
       assertEquals(listOf(LaunchMode.SINGLE_APP), modeChanges)
       assertEquals(listOf(DisplayResolution.FHD), resolutionChanges)
+      assertEquals(listOf(DisplayScale.LARGE), scaleChanges)
       assertEquals(listOf(true), audioChanges)
     }
   }
@@ -159,7 +169,7 @@ class PnixUiBehaviorTest {
         TerminalScreen(
           environments = emptyList(),
           selectedEnvId = null,
-          terminalManager = TerminalSessionManager(PnixRuntime(context)),
+          terminalManager = TerminalSessionManager(context, PnixRuntime(context)),
           onSelectEnvironment = {},
           onInstall = { installs++ },
           onBack = {},
@@ -187,6 +197,23 @@ class PnixUiBehaviorTest {
     composeRule.onNodeWithText(context.getString(R.string.nav_settings)).performClick()
     composeRule.onNodeWithText(context.getString(R.string.settings_subtitle)).assertIsDisplayed()
     composeRule.onNodeWithText(context.getString(R.string.nav_overview)).performClick()
+    composeRule.onNodeWithText(context.getString(R.string.overview_title)).assertIsDisplayed()
+  }
+
+  @Test
+  fun systemBackFromTopLevelReturnsToOverviewInApp() {
+    val app = ApplicationProvider.getApplicationContext<PnixgeneApp>()
+    val viewModel = MainViewModel(app)
+    composeRule.setContent {
+      PnixgeneTheme(darkTheme = true, dynamicColor = false) {
+        PnixgeneApp(vm = viewModel)
+      }
+    }
+
+    composeRule.onNodeWithText(context.getString(R.string.nav_terminal)).performClick()
+    composeRule.onNodeWithText(context.getString(R.string.terminal_title)).assertIsDisplayed()
+    Espresso.pressBack()
+    composeRule.waitForIdle()
     composeRule.onNodeWithText(context.getString(R.string.overview_title)).assertIsDisplayed()
   }
 }

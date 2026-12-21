@@ -10,20 +10,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,7 +59,8 @@ import io.indusy55.pnixgene.app.WorkbenchViewModel
 import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.model.LaunchError
 import io.indusy55.pnixgene.core.model.PnixEnvironment
-import io.indusy55.pnixgene.ui.components.CompositorViewport
+import io.indusy55.pnixgene.ui.components.ApplyImmersiveMode
+import io.indusy55.pnixgene.ui.components.DisplaySafeArea
 import io.indusy55.pnixgene.ui.components.ErrorNotice
 import io.indusy55.pnixgene.ui.components.Eyebrow
 import io.indusy55.pnixgene.ui.components.MonogramBadge
@@ -76,20 +72,21 @@ import io.indusy55.pnixgene.ui.components.PrimaryButton
 import io.indusy55.pnixgene.ui.components.RoundIconButton
 import io.indusy55.pnixgene.ui.components.SecondaryButton
 import io.indusy55.pnixgene.ui.components.StatusPill
+import io.indusy55.pnixgene.ui.components.WaylandCompositorSurface
+import io.indusy55.pnixgene.ui.components.WaylandKeyboardController
+import io.indusy55.pnixgene.ui.components.rememberCompositorSession
 import io.indusy55.pnixgene.ui.launchErrorMessage
 import io.indusy55.pnixgene.ui.theme.MonoSmallStyle
 import io.indusy55.pnixgene.ui.theme.PnixColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nu.shel.wldroid.compositor.CompositorState
-import nu.shel.wldroid.ui.CompositorKeyboardController
-import nu.shel.wldroid.ui.CompositorSurface
-import nu.shel.wldroid.ui.rememberCompositorSurfaceState
 
 /**
  * Single-app Wayland workbench: a real wlroots-backed compositor renders the active guest app's
- * windows into this Activity's SurfaceView. Android IME input is bridged through text-input-v3
- * by [CompositorSurface]. Switching apps replaces the guest process inside the same Activity.
+ * windows into this Activity's SurfaceView. Android status/navigation bars are hidden so the
+ * guest surface is never occluded; Android IME input is bridged through text-input-v3 by
+ * [WaylandCompositorSurface]. Switching apps replaces the guest process in the same Activity.
  */
 @Composable
 fun WorkbenchScreen(
@@ -134,43 +131,46 @@ fun WorkbenchScreen(
       .onFailure { prepareError = it.message ?: it.javaClass.simpleName }
   }
 
-  when {
-    !nativeAvailable ->
-      WorkbenchFailureScreen(
-        title = stringResource(R.string.workbench_error_title),
-        body = stringResource(R.string.launch_error_wayland_abi),
-        technical = stringResource(R.string.workbench_device_abi, WaylandNative.supportedAbiNote()),
-        onBack = onBack,
-        modifier = modifier,
-      )
-    environment == null ->
-      WorkbenchFailureScreen(
-        title = stringResource(R.string.workbench_error_title),
-        body = stringResource(R.string.launch_error_env_missing),
-        technical = null,
-        onBack = onBack,
-        modifier = modifier,
-      )
-    prepareError != null ->
-      WorkbenchFailureScreen(
-        title = stringResource(R.string.workbench_error_title),
-        body = prepareError.orEmpty(),
-        technical = null,
-        onBack = onBack,
-        onRetry = { prepareAttempt++ },
-        modifier = modifier,
-      )
-    prepared == null -> WorkbenchPreparingScreen(onBack = onBack, modifier = modifier)
-    else -> {
-      val ready = prepared
-      if (ready != null) {
-        WorkbenchCompositorHost(
-          prepared = ready,
-          viewModel = viewModel,
-          state = state,
-          onOpenApps = onOpenApps,
-          modifier = modifier,
+  ApplyImmersiveMode(enabled = true)
+  DisplaySafeArea(modifier = modifier.fillMaxSize().background(PnixColors.Ink)) {
+    when {
+      !nativeAvailable ->
+        WorkbenchFailureScreen(
+          title = stringResource(R.string.workbench_error_title),
+          body = stringResource(R.string.launch_error_wayland_abi),
+          technical = stringResource(R.string.workbench_device_abi, WaylandNative.supportedAbiNote()),
+          onBack = onBack,
+          modifier = Modifier.fillMaxSize(),
         )
+      environment == null ->
+        WorkbenchFailureScreen(
+          title = stringResource(R.string.workbench_error_title),
+          body = stringResource(R.string.launch_error_env_missing),
+          technical = null,
+          onBack = onBack,
+          modifier = Modifier.fillMaxSize(),
+        )
+      prepareError != null ->
+        WorkbenchFailureScreen(
+          title = stringResource(R.string.workbench_error_title),
+          body = prepareError.orEmpty(),
+          technical = null,
+          onBack = onBack,
+          onRetry = { prepareAttempt++ },
+          modifier = Modifier.fillMaxSize(),
+        )
+      prepared == null -> WorkbenchPreparingScreen(onBack = onBack, modifier = Modifier.fillMaxSize())
+      else -> {
+        val ready = prepared
+        if (ready != null) {
+          WorkbenchCompositorHost(
+            prepared = ready,
+            viewModel = viewModel,
+            state = state,
+            onOpenApps = onOpenApps,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
       }
     }
   }
@@ -179,11 +179,7 @@ fun WorkbenchScreen(
 @Composable
 private fun WorkbenchPreparingScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
   Box(
-    modifier =
-      modifier
-        .fillMaxSize()
-        .background(PnixColors.Ink)
-        .windowInsetsPadding(WindowInsets.safeDrawing),
+    modifier = modifier.fillMaxSize().background(PnixColors.Ink),
   ) {
     RoundIconButton(
       icon = PnixIcons.ArrowBack,
@@ -232,11 +228,7 @@ private fun WorkbenchFailureScreen(
   modifier: Modifier = Modifier,
 ) {
   Box(
-    modifier =
-      modifier
-        .fillMaxSize()
-        .background(PnixColors.Ink)
-        .windowInsetsPadding(WindowInsets.safeDrawing),
+    modifier = modifier.fillMaxSize().background(PnixColors.Ink),
   ) {
     RoundIconButton(
       icon = PnixIcons.ArrowBack,
@@ -304,37 +296,33 @@ private fun WorkbenchCompositorHost(
   val context = LocalContext.current
   val graph = remember(context) { (context.applicationContext as PnixgeneApp).graph }
   var drawerOpen by rememberSaveable { mutableStateOf(false) }
-  var keyboardController by remember { mutableStateOf<CompositorKeyboardController?>(null) }
+  var keyboardController by remember { mutableStateOf<WaylandKeyboardController?>(null) }
+  var runtimeError by remember { mutableStateOf<String?>(null) }
   val displayResolution by graph.settingsStore.displayResolution.collectAsStateWithLifecycle()
-  val surfaceState = rememberCompositorSurfaceState(prepared.config)
-  val compositorState by surfaceState.compositorState.collectAsStateWithLifecycle()
-  val clientCount by surfaceState.clientCount.collectAsStateWithLifecycle()
-  val keyboardVisible by surfaceState.isKeyboardVisible.collectAsStateWithLifecycle()
+  val displayScale by graph.settingsStore.displayScale.collectAsStateWithLifecycle()
+  val session = rememberCompositorSession(prepared.config)
+  val compositorState by session.state.collectAsStateWithLifecycle()
 
   LaunchedEffect(compositorState) {
     viewModel.onCompositorState(compositorState)
     if (compositorState == CompositorState.RUNNING) {
-      graph.waylandBridge.endpointFor(surfaceState.session, prepared)?.let { endpoint ->
+      graph.waylandBridge.endpointFor(session, prepared)?.let { endpoint ->
         viewModel.onEndpointReady(endpoint)
       }
     }
   }
-  LaunchedEffect(clientCount) {
-    viewModel.onClientCount(clientCount)
-  }
 
   Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
     val density = LocalDensity.current
-    CompositorViewport(resolution = displayResolution, modifier = Modifier.fillMaxSize()) {
-      CompositorSurface(
-        modifier = Modifier.fillMaxSize(),
-        config = prepared.config,
-        surfaceState = surfaceState,
-        onKeyboardControllerChange = { keyboardController = it },
-        showKeyboardFab = false,
-        enableViewportGestures = false,
-      )
-    }
+    WaylandCompositorSurface(
+      session = session,
+      resolution = displayResolution,
+      displayScale = displayScale,
+      onClientCountChange = viewModel::onClientCount,
+      onKeyboardControllerChange = { keyboardController = it },
+      onRuntimeError = { runtimeError = it },
+      modifier = Modifier.fillMaxSize(),
+    )
 
     // Zero-visual-footprint edge gesture for the app switcher; no bar covers the guest app.
     var edgeDrag by remember { mutableStateOf(0f) }
@@ -362,15 +350,37 @@ private fun WorkbenchCompositorHost(
           },
     )
 
-    if (!keyboardVisible) {
-      RoundIconButton(
-        icon = PnixIcons.Keyboard,
-        contentDescription = stringResource(R.string.workbench_keyboard),
-        onClick = { keyboardController?.toggle() },
-        tint = PnixColors.Cyan,
-        background = PnixColors.Ink.copy(alpha = 0.82f),
-        modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(12.dp),
-      )
+    RoundIconButton(
+      icon = PnixIcons.Keyboard,
+      contentDescription = stringResource(R.string.workbench_keyboard),
+      onClick = { keyboardController?.show() },
+      tint = PnixColors.Cyan,
+      background = PnixColors.Ink.copy(alpha = 0.82f),
+      modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+    )
+
+    if (runtimeError != null) {
+      PnixCard(
+        modifier = Modifier.align(Alignment.Center).widthIn(max = 360.dp).padding(20.dp),
+        borderColor = PnixColors.Coral.copy(alpha = 0.34f),
+      ) {
+        Text(
+          text = stringResource(R.string.workbench_error_title),
+          style = MaterialTheme.typography.titleLarge,
+          color = PnixColors.Text,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+          text = runtimeError.orEmpty(),
+          style = MaterialTheme.typography.bodyMedium,
+          color = PnixColors.Muted,
+        )
+        Spacer(Modifier.height(14.dp))
+        SecondaryButton(
+          text = stringResource(R.string.action_dismiss),
+          onClick = { runtimeError = null },
+        )
+      }
     }
 
     val busy = state.launching || (state.pendingDesktopId != null && state.error == null)
@@ -468,7 +478,6 @@ private fun WorkbenchCompositorHost(
             Modifier
               .align(Alignment.BottomCenter)
               .fillMaxWidth()
-              .navigationBarsPadding()
               .padding(horizontal = 14.dp, vertical = 12.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -545,11 +554,19 @@ private fun WorkbenchAppDrawer(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = stringResource(R.string.workbench_open_drawer),
-        style = MaterialTheme.typography.titleLarge,
-        color = PnixColors.Text,
-      )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        RoundIconButton(
+          icon = PnixIcons.ArrowBack,
+          contentDescription = stringResource(R.string.workbench_back_to_apps),
+          onClick = onOpenApps,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+          text = stringResource(R.string.workbench_open_drawer),
+          style = MaterialTheme.typography.titleLarge,
+          color = PnixColors.Text,
+        )
+      }
       StatusPill(
         text = stringResource(R.string.badge_wayland),
         color = PnixColors.Cyan,

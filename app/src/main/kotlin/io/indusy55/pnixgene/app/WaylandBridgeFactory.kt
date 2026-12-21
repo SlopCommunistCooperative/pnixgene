@@ -2,6 +2,7 @@ package io.indusy55.pnixgene.app
 
 import android.content.Context
 import android.os.Build
+import kotlin.math.roundToInt
 import android.system.Os
 import io.indusy55.pnixgene.core.model.PnixEnvironment
 import io.indusy55.pnixgene.core.runtime.WaylandEndpoint
@@ -37,6 +38,18 @@ object WaylandNative {
   }
 
   fun supportedAbiNote(): String = Build.SUPPORTED_ABIS.joinToString(", ").ifEmpty { "unknown" }
+
+  /**
+   * Changes the compositor's Wayland output scale (1/120ths) through our patched WLDroid
+   * compositor. wl_compositor v6 wl_surface.preferred_buffer_scale and
+   * wp_fractional_scale_v1 are driven from the resulting wlr_output state.
+   */
+  fun applyOutputScale(scale: Float) {
+    if (!isAvailable()) return
+    runCatching { setOutputScale((scale * 120f).roundToInt().coerceIn(60, 360)) }
+  }
+
+  private external fun setOutputScale(scale120: Int)
 }
 
 /**

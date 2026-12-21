@@ -35,11 +35,11 @@
         {
           "name": "wldroid-compositor-0.0.5.aar",
           "url": "wldroid-compositor-0.0.5.aar",
-          "size": 1641966,
-          "sha512": "f467f50eb97b5bc433bf6e5ab4ef0548fc5050061b8a0bca52a9764608bf6c3686f8a6a58124d9cdcc70905bc59001e5a6c53d73cdbade70c15223994733380b",
-          "sha256": "2cea095b416ce77e1b3f6ef163f871827cd1ac6b49274b3bb7cdfc608daed771",
-          "sha1": "18a04193d67786f3429271b8cab4b6306291e051",
-          "md5": "cd1a788cdf338caf98ef81067c166d11"
+          "size": 1636217,
+          "sha512": "89f99cad814c842a3ab8bd84d21862e99100a97ef0ca67c7b213f4360f765ba41e3ea53384a2f3c6ae172b58f128a49d9c9a4208b104b6a901296cac86ca1b54",
+          "sha256": "7b82eea2f92cbaa9c017898d2b390392f8b82679dd93c25152b207a340783209",
+          "sha1": "ab44c2deb524e5ba03e68f44bb0f331869bd3806",
+          "md5": "cf8d86767595e65e0891307ee58abe27"
         }
       ]
     },
@@ -99,11 +99,11 @@
         {
           "name": "wldroid-compositor-0.0.5.aar",
           "url": "wldroid-compositor-0.0.5.aar",
-          "size": 1641966,
-          "sha512": "f467f50eb97b5bc433bf6e5ab4ef0548fc5050061b8a0bca52a9764608bf6c3686f8a6a58124d9cdcc70905bc59001e5a6c53d73cdbade70c15223994733380b",
-          "sha256": "2cea095b416ce77e1b3f6ef163f871827cd1ac6b49274b3bb7cdfc608daed771",
-          "sha1": "18a04193d67786f3429271b8cab4b6306291e051",
-          "md5": "cd1a788cdf338caf98ef81067c166d11"
+          "size": 1636217,
+          "sha512": "89f99cad814c842a3ab8bd84d21862e99100a97ef0ca67c7b213f4360f765ba41e3ea53384a2f3c6ae172b58f128a49d9c9a4208b104b6a901296cac86ca1b54",
+          "sha256": "7b82eea2f92cbaa9c017898d2b390392f8b82679dd93c25152b207a340783209",
+          "sha1": "ab44c2deb524e5ba03e68f44bb0f331869bd3806",
+          "md5": "cf8d86767595e65e0891307ee58abe27"
         }
       ]
     },

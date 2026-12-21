@@ -11,6 +11,7 @@ import io.indusy55.pnixgene.core.doctor.EnvironmentRepairer
 import io.indusy55.pnixgene.core.environment.BootstrapConfig
 import io.indusy55.pnixgene.core.environment.RootfsBootstrap
 import io.indusy55.pnixgene.core.model.DisplayResolution
+import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.HealthCheckId
 import io.indusy55.pnixgene.core.model.HealthReport
 import io.indusy55.pnixgene.core.model.InstallErrorCode
@@ -93,6 +94,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val launchMode: StateFlow<LaunchMode> = graph.settingsStore.launchMode
   val audioEnabled: StateFlow<Boolean> = graph.settingsStore.audioEnabled
   val displayResolution: StateFlow<DisplayResolution> = graph.settingsStore.displayResolution
+  val displayScale: StateFlow<DisplayScale> = graph.settingsStore.displayScale
   val bridgeStatus: StateFlow<BridgeStatus> = graph.bridgeRuntime.status
 
   private val _catalogState = MutableStateFlow(CatalogUiState())
@@ -350,6 +352,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setDisplayResolution(resolution: DisplayResolution) {
     graph.settingsStore.setDisplayResolution(resolution)
+  }
+
+  fun setDisplayScale(scale: DisplayScale) {
+    graph.settingsStore.setDisplayScale(scale)
   }
 
   private fun refreshEnvironments() {

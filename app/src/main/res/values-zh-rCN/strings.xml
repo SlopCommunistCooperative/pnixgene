@@ -336,8 +336,11 @@
     <string name="settings_subtitle">窗口、Android 桥接与运行时详情</string>
     <string name="settings_launch_mode_title">启动模式</string>
     <string name="settings_display_resolution_title">显示分辨率</string>
-    <string name="settings_display_resolution_body">GUI 应用内 Wayland/X11 桌面的逻辑分辨率。固定分辨率会按该尺寸渲染访客窗口，再等比缩放并留黑边适配 Android 窗口；自动则跟随窗口大小。</string>
+    <string name="settings_display_resolution_body">GUI 应用内 Wayland/X11 桌面的逻辑分辨率。固定分辨率会按该尺寸渲染访客窗口，再等比缩放并留黑边适配 Android 窗口；自动则跟随窗口大小与比例，手机比例预设会随视口方向旋转。</string>
     <string name="settings_display_resolution_current">访客显示：%1$s</string>
+    <string name="settings_display_scale_title">显示缩放</string>
+    <string name="settings_display_scale_body">Wayland 输出缩放（fractional-scale 协议）：放大应用界面与文字，而不降低物理分辨率。1× 保持所选分辨率 1:1。</string>
+    <string name="settings_display_scale_current">输出缩放：%1$s（%2$d%%）</string>
     <string name="display_resolution_auto">自动</string>
     <string name="settings_launch_mode_body">控制从应用目录、概览或固定快捷方式启动 guest 应用时的显示方式。</string>
     <string name="settings_mode_single_title">单应用模式</string>
@@ -377,6 +380,26 @@
     <string name="settings_about_version">Pnixgene %1$s · io.indusy55.pnixgene</string>
     <string name="settings_about_oss">Wayland 合成器：WLDroid（MIT）· XZ/Commons Compress（Apache-2.0）· PRoot（GPL-2.0）</string>
     <string name="settings_bridge_foreground_hint">桥接层仅在某个 Pnixgene 窗口可见时运行。</string>
+
+    <!-- Debian package installer -->
+    <string name="deb_title">安装 .deb 软件包</string>
+    <string name="deb_subtitle">在 PnixRoot 环境内安装 Debian 软件包，并自动解析仓库依赖。</string>
+    <string name="deb_reading">正在读取 .deb 软件包…</string>
+    <string name="deb_ready">已就绪</string>
+    <string name="deb_installed">已安装</string>
+    <string name="deb_failed">失败</string>
+    <string name="deb_choose_environment">目标环境</string>
+    <string name="deb_install_action">安装软件包</string>
+    <string name="deb_retry_install">重试安装</string>
+    <string name="deb_installing">正在通过 apt-get 和 dpkg 安装…</string>
+    <string name="deb_log_title">包管理器日志</string>
+    <string name="deb_success_body">软件包及其缺失的依赖已安装到所选 Debian 环境。</string>
+    <string name="deb_no_environment">尚未安装 Debian 环境，请先在 Pnixgene 中安装 Debian 13。</string>
+    <string name="deb_done">完成</string>
+    <string name="deb_open_app">打开 Pnixgene</string>
+    <string name="environment_detail_deb_title">Debian 软件包（.deb）</string>
+    <string name="environment_detail_deb_body">将本地 .deb 安装到此环境：APT 会解析并下载仓库依赖，然后以非交互方式执行 dpkg 配置。</string>
+    <string name="environment_detail_deb_action">安装 .deb 软件包</string>
 
     <!-- Shortcut trampoline -->
     <string name="shortcut_missing">固定的应用当前不可用。请打开 Pnixgene 后重试。</string>

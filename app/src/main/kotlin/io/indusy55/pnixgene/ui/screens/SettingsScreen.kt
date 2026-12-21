@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import io.indusy55.pnixgene.R
 import io.indusy55.pnixgene.bridge.BridgeStatus
 import io.indusy55.pnixgene.core.model.DisplayResolution
+import io.indusy55.pnixgene.core.model.DisplayScale
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.core.model.PnixVersions
 import io.indusy55.pnixgene.ui.components.MonoLabel
@@ -65,6 +66,8 @@ fun SettingsScreen(
   launchMode: LaunchMode,
   displayResolution: DisplayResolution = DisplayResolution.AUTO,
   onSetDisplayResolution: (DisplayResolution) -> Unit = {},
+  displayScale: DisplayScale = DisplayScale.NORMAL,
+  onSetDisplayScale: (DisplayScale) -> Unit = {},
   audioEnabled: Boolean,
   audioStatus: BridgeStatus,
   micGranted: Boolean,
@@ -160,6 +163,39 @@ fun SettingsScreen(
               if (displayResolution.isAuto) stringResource(R.string.display_resolution_auto)
               else displayResolution.label,
             ),
+          style = MonoSmallStyle,
+          color = PnixColors.Muted,
+        )
+        Spacer(Modifier.height(14.dp))
+        PnixDivider()
+        Spacer(Modifier.height(14.dp))
+        Text(
+          text = stringResource(R.string.settings_display_scale_title),
+          style = MaterialTheme.typography.titleSmall,
+          color = PnixColors.Text,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+          text = stringResource(R.string.settings_display_scale_body),
+          style = MaterialTheme.typography.bodySmall,
+          color = PnixColors.Muted,
+        )
+        Spacer(Modifier.height(10.dp))
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          DisplayScale.entries.forEach { scale ->
+            PnixPillButton(
+              text = scale.label,
+              onClick = { onSetDisplayScale(scale) },
+              selected = displayScale == scale,
+            )
+          }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = stringResource(R.string.settings_display_scale_current, displayScale.label, displayScale.percent),
           style = MonoSmallStyle,
           color = PnixColors.Muted,
         )

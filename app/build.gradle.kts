@@ -76,6 +76,10 @@ dependencies {
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 
+  // Termux terminal emulator and view libraries (vendored under third_party/termux)
+  implementation(project(":termux-terminal-emulator"))
+  implementation(project(":termux-terminal-view"))
+
   // Coroutines
   implementation(libs.kotlinx.coroutines.android)
 
@@ -85,11 +89,6 @@ dependencies {
 
   // Native Wayland compositor bridge (WLDroid, local Maven repo in third_party/)
   implementation(libs.wldroid.compositor)
-  implementation(libs.wldroid.ui) {
-    exclude(group = "nu.shel.wldroid", module = "wldroid-proot")
-    exclude(group = "nu.shel.wldroid", module = "wldroid-virgl")
-    exclude(group = "nu.shel.wldroid", module = "wldroid-shims")
-  }
 
   // Local tests
   testImplementation(libs.junit)

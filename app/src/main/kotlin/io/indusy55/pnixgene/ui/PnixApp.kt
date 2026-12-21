@@ -1,6 +1,7 @@
 package io.indusy55.pnixgene.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,6 +55,7 @@ import io.indusy55.pnixgene.core.desktop.DesktopEntry
 import io.indusy55.pnixgene.core.model.LaunchMode
 import io.indusy55.pnixgene.core.model.LxcDebian13
 import io.indusy55.pnixgene.core.model.PnixEnvironment
+import io.indusy55.pnixgene.deb.DebPackageActivity
 import io.indusy55.pnixgene.ui.components.PnixIcons
 import io.indusy55.pnixgene.ui.screens.AppDetailScreen
 import io.indusy55.pnixgene.ui.screens.AppWindowScreen
@@ -72,6 +74,14 @@ private data class TopLevelDestination(
   val labelRes: Int,
   val icon: ImageVector,
 )
+
+private val DEB_MIME_TYPES: Array<String> =
+  arrayOf(
+    "application/vnd.debian.binary-package",
+    "application/x-deb",
+    "application/x-debian-package",
+    "application/octet-stream",
+  )
 
 private val topLevelDestinations =
   listOf(
@@ -97,6 +107,7 @@ fun PnixgeneApp(vm: MainViewModel) {
   val launchMode by vm.launchMode.collectAsStateWithLifecycle()
   val audioEnabled by vm.audioEnabled.collectAsStateWithLifecycle()
   val displayResolution by vm.displayResolution.collectAsStateWithLifecycle()
+  val displayScale by vm.displayScale.collectAsStateWithLifecycle()
   val bridgeStatus by vm.bridgeStatus.collectAsStateWithLifecycle()
   val catalog by vm.catalogState.collectAsStateWithLifecycle()
   val healthReports by vm.healthReports.collectAsStateWithLifecycle()
@@ -106,7 +117,7 @@ fun PnixgeneApp(vm: MainViewModel) {
 
   val currentKey = backStack.lastOrNull()
   val topLevelKeys = remember { topLevelDestinations.mapTo(mutableSetOf()) { it.key } }
-  val selectedTop = backStack.firstOrNull { it in topLevelKeys } ?: OverviewKey
+  val selectedTop = backStack.lastOrNull { it in topLevelKeys } ?: OverviewKey
   val showChrome = currentKey !is WorkbenchKey && currentKey !is TerminalKey
 
   fun showMessage(text: String) {
@@ -161,6 +172,18 @@ fun PnixgeneApp(vm: MainViewModel) {
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
       notificationsGranted = granted
     }
+  var pendingDebEnvId by remember { mutableStateOf<String?>(null) }
+  val debDocumentPicker =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        runCatching {
+          context.startActivity(DebPackageActivity.intentFor(context, uri, pendingDebEnvId))
+        }.onFailure { error ->
+          showMessage(error.message ?: error.javaClass.simpleName)
+        }
+      }
+      pendingDebEnvId = null
+    }
 
   val launchApp: (PnixEnvironment, DesktopEntry) -> Unit = { environment, entry ->
     when (launchMode) {
@@ -180,10 +203,18 @@ fun PnixgeneApp(vm: MainViewModel) {
     }
   }
 
+  // Keep Overview as the root of the single back stack so Navigation 3 sees a previous entry
+  // and routes system/predictive back in-app instead of finishing MainActivity.
   val navigateTopLevel: (NavKey) -> Unit = { key ->
-    if (backStack.lastOrNull() != key) {
+    val targetStack =
+      when {
+        key == OverviewKey -> listOf(OverviewKey)
+        backStack.lastOrNull() == key && backStack.firstOrNull() == OverviewKey -> null
+        else -> listOf(OverviewKey, key)
+      }
+    if (targetStack != null && backStack.toList() != targetStack) {
       backStack.clear()
-      backStack.add(key)
+      backStack.addAll(targetStack)
     }
   }
 
@@ -248,6 +279,10 @@ fun PnixgeneApp(vm: MainViewModel) {
         onRepair = { ids -> vm.repairEnvironment(key.envId, ids) },
         onRunDpkgRepair = { vm.runDpkgConfigure(key.envId) },
         onInstallDesktopPackages = { vm.startDesktopPackages(key.envId) },
+        onInstallDeb = {
+          pendingDebEnvId = key.envId
+          debDocumentPicker.launch(DEB_MIME_TYPES)
+        },
         onDismissPackageTask = vm::dismissPackageTask,
         onDelete = {
           if (environment != null) vm.deleteEnvironment(environment)
@@ -294,7 +329,7 @@ fun PnixgeneApp(vm: MainViewModel) {
         terminalManager = vm.terminalManager,
         onSelectEnvironment = vm::selectTerminalEnvironment,
         onInstall = { navigateTopLevel(EnvironmentsKey) },
-        onBack = { navigateTopLevel(OverviewKey) },
+        onBack = handleBack,
       )
     }
 
@@ -303,6 +338,8 @@ fun PnixgeneApp(vm: MainViewModel) {
         launchMode = launchMode,
         displayResolution = displayResolution,
         onSetDisplayResolution = vm::setDisplayResolution,
+        displayScale = displayScale,
+        onSetDisplayScale = vm::setDisplayScale,
         audioEnabled = audioEnabled,
         audioStatus = bridgeStatus,
         micGranted = micGranted,

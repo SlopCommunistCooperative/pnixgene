@@ -38,3 +38,7 @@ plugins {
 rootProject.name = "Pnixgene"
 
 include(":app")
+include(":termux-terminal-emulator")
+project(":termux-terminal-emulator").projectDir = file("third_party/termux/terminal-emulator")
+include(":termux-terminal-view")
+project(":termux-terminal-view").projectDir = file("third_party/termux/terminal-view")

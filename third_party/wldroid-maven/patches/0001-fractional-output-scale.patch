@@ -1,0 +1,124 @@
+diff --git a/compositor/native/src/compositor_server.c b/compositor/native/src/compositor_server.c
+index f59eb23..9c289e8 100644
+--- a/compositor/native/src/compositor_server.c
++++ b/compositor/native/src/compositor_server.c
+@@ -138,6 +138,10 @@ static void on_new_output(struct wl_listener *listener, void *data) {
+     struct wlr_output_state state;
+     wlr_output_state_init(&state);
+     wlr_output_state_set_enabled(&state, true);
++    {
++        int scale_120 = server->pending_scale_120 > 0 ? server->pending_scale_120 : 120;
++        wlr_output_state_set_scale(&state, (float)scale_120 / 120.0f);
++    }
+     bool commit_ok = wlr_output_commit_state(wlr_output, &state);
+     wlr_output_state_finish(&state);
+     LOGI_COMP("Enable commit (before init_render): ok=%d, enabled=%d, width=%d, height=%d",
+@@ -479,12 +483,21 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
+ 
+     int old_width = server->output->width;
+     int old_height = server->output->height;
+-
+-    /* Update the wlr_output mode — sends wl_output.mode to clients. */
++    float old_scale = server->output->scale > 0.0f ? server->output->scale : 1.0f;
++    int old_logical_width = (int)(old_width / old_scale);
++    int old_logical_height = (int)(old_height / old_scale);
++    int scale_120 = server->pending_scale_120 > 0 ? server->pending_scale_120 : 120;
++    float scale = (float)scale_120 / 120.0f;
++    int logical_width = (int)(width / scale);
++    int logical_height = (int)(height / scale);
++
++    /* Update the wlr_output mode and fractional scale — sends wl_output and
++     * wp_fractional_scale_v1/mode updates to clients. */
+     struct wlr_output_state state;
+     wlr_output_state_init(&state);
+     wlr_output_state_set_custom_mode(&state, width, height,
+                                      ANDROID_DEFAULT_REFRESH);
++    wlr_output_state_set_scale(&state, scale);
+     wlr_output_commit_state(server->output, &state);
+     wlr_output_state_finish(&state);
+ 
+@@ -492,9 +505,9 @@ static int on_resize_event(int fd, uint32_t mask, void *data) {
+     struct compositor_toplevel *ct;
+     wl_list_for_each(ct, &server->toplevels, link) {
+         if (ct->toplevel->current.fullscreen ||
+-            ((int)ct->toplevel->current.width == old_width &&
+-             (int)ct->toplevel->current.height == old_height)) {
+-            wlr_xdg_toplevel_set_size(ct->toplevel, width, height);
++            ((int)ct->toplevel->current.width == old_logical_width &&
++             (int)ct->toplevel->current.height == old_logical_height)) {
++            wlr_xdg_toplevel_set_size(ct->toplevel, logical_width, logical_height);
+             wlr_scene_node_set_position(&ct->scene_tree->node, 0, 0);
+         }
+     }
+@@ -629,6 +642,7 @@ struct compositor_server *compositor_server_create(ANativeWindow *window,
+         wlr_log(WLR_ERROR, "Failed to allocate compositor_server");
+         return NULL;
+     }
++    server->pending_scale_120 = 120;
+ 
+     /* Route all wlr_log messages to Android logcat instead of stderr. */
+     wlr_log_init(WLR_DEBUG, android_wlr_log_callback);
+@@ -978,6 +992,17 @@ void compositor_server_resize_output(struct compositor_server *server,
+     write(server->resize_pipe[1], &c, 1);
+ }
+ 
++void compositor_server_set_output_scale(struct compositor_server *server,
++                                        int scale_120) {
++    if (!server || scale_120 < 60 || scale_120 > 360) return;
++    server->pending_scale_120 = scale_120;
++    __atomic_thread_fence(__ATOMIC_RELEASE);
++    if (server->resize_pipe[1] >= 0) {
++        char c = 's';
++        write(server->resize_pipe[1], &c, 1);
++    }
++}
++
+ void compositor_server_pause(struct compositor_server *server) {
+     if (!server || server->pause_resume_pipe[1] < 0) return;
+     char c = 'P';
+diff --git a/compositor/native/src/compositor_server.h b/compositor/native/src/compositor_server.h
+index 81d1e33..a12929e 100644
+--- a/compositor/native/src/compositor_server.h
++++ b/compositor/native/src/compositor_server.h
+@@ -49,6 +49,7 @@ struct compositor_server {
+     int resize_pipe[2];              /* [0]=read, [1]=write */
+     int pending_width;
+     int pending_height;
++    int pending_scale_120;
+ 
+     /* Input (created/destroyed by input_handler) */
+     struct wlr_keyboard *keyboard;
+@@ -147,6 +148,10 @@ const char *compositor_server_get_socket(struct compositor_server *server);
+ void compositor_server_resize_output(struct compositor_server *server,
+                                      int width, int height);
+ 
++/** Set fractional Wayland output scale in 1/120ths (120 = 1.0x, 180 = 1.5x). */
++void compositor_server_set_output_scale(struct compositor_server *server,
++                                        int scale_120);
++
+ /**
+  * Return the number of currently connected Wayland clients.
+  */
+diff --git a/compositor/native/src/jni_bridge.c b/compositor/native/src/jni_bridge.c
+index 04b1c4b..aaae703 100644
+--- a/compositor/native/src/jni_bridge.c
++++ b/compositor/native/src/jni_bridge.c
+@@ -555,6 +555,18 @@ static const JNINativeMethod g_methods[] = {
+                                 (void *)native_start_test_client},
+ };
+ 
++JNIEXPORT void JNICALL
++Java_io_indusy55_pnixgene_app_WaylandNative_setOutputScale(
++        JNIEnv *env, jobject thiz, jint scale_120) {
++    (void)env;
++    (void)thiz;
++    pthread_mutex_lock(&g_server_mutex);
++    if (g_server) {
++        compositor_server_set_output_scale(g_server, (int)scale_120);
++    }
++    pthread_mutex_unlock(&g_server_mutex);
++}
++
+ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+     (void)reserved;
+     JNIEnv *env;
