@@ -400,6 +400,7 @@
     <string name="settings_runtime_base">基线：proot-me/proot 5.5.0 · 许可证：GPL-2.0</string>
     <string name="settings_about_title">关于</string>
     <string name="settings_about_version">Pnixgene %1$s · io.indusy55.pnixgene</string>
+    <string name="settings_about_license">应用许可证：MITNC-1.0（源码可用）· 第三方组件保留各自许可证。</string>
     <string name="settings_about_oss">Wayland 合成器：WLDroid（MIT）· XZ/Commons Compress（Apache-2.0）· PRoot（GPL-2.0）</string>
     <string name="settings_bridge_foreground_hint">桥接层仅在某个 Pnixgene 窗口可见时运行。</string>
 

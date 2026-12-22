@@ -400,6 +400,7 @@
     <string name="settings_runtime_base">Base: proot-me/proot 5.5.0 · License: GPL-2.0</string>
     <string name="settings_about_title">About</string>
     <string name="settings_about_version">Pnixgene %1$s · io.indusy55.pnixgene</string>
+    <string name="settings_about_license">App license: MITNC-1.0 (source-available) · Third-party components keep their own licenses.</string>
     <string name="settings_about_oss">Wayland compositor: WLDroid (MIT) · XZ/Commons Compress (Apache-2.0) · PRoot (GPL-2.0)</string>
     <string name="settings_bridge_foreground_hint">Bridges run while a Pnixgene window is visible.</string>
 

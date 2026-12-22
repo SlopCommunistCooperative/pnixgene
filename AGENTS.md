@@ -6,7 +6,8 @@ Engineering and coding-agent guide for Pnixgene. Product overview and end-user f
 
 - Pnixgene is a **rootless Android app** (`io.indusy55.pnixgene`) that runs a Debian 13 (Trixie) rootfs through **PnixRoot**, an enhanced PRoot 5.5.0 fork, and renders Wayland/XWayland through **WLDroid**, a patched wlroots compositor with an Android backend.
 - It must not require root, Termux app/runtime, VNC, or screen capture/encoding. The terminal uses trimmed Termux `terminal-emulator`/`terminal-view` libraries and JNI PTY code only.
-- Keep all product source, build scripts, generated native artifacts, and vendored dependencies inside this repository. Do not leave required sources in `/tmp`; preserve upstream license files under `third_party/`.
+- Keep all product source, build scripts, generated native artifacts, and vendored dependencies inside this repository. Do not leave required sources in `/tmp`; preserve upstream license files under `third_party/` and `runtime/proot/`.
+- First-party Pnixgene code is licensed under `MITNC-1.0` (`LicenseRef-MITNC-1.0`, root `LICENSE`). Do not strip or relicense third-party components; they retain their own upstream licenses.
 - Do not hardcode workarounds for specific guest applications (for example, app-name environment switches). Fix the generic platform layer: PRoot syscalls, DRM/Vulkan/EGL/GLES shims, environment variables tied to GPU modes, audio/IME/XDG bridges, or Android lifecycle.
 - Correctness and stability come before benchmark numbers. No stub features, silent fallbacks without diagnostics, or knowingly broken paths.
 - User-visible UI follows Material 3, adaptive layouts, and en/zh-CN parity. Every new string needs both `values/strings.xml` and `values-zh-rCN/strings.xml`; keep `I18nResourcesTest` passing.

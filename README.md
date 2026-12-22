@@ -113,4 +113,8 @@ Rebuilding native libraries and the bundled compositor requires the Android NDK 
 - Fractional scaling depends on guest client support; legacy X11 clients may still render at integer or native scale.
 - Installing from the LXC image server and installing Debian packages require internet access.
 
-Third-party sources and their licenses are tracked under `third_party/`. See [AGENTS.md](AGENTS.md) for contributor and agent instructions.
+## License
+
+Pnixgene's own source code is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/the-shop/mitnc) (`LicenseRef-MITNC-1.0`). See [LICENSE](LICENSE) for the full terms.
+
+Third-party components, including those under `third_party/` and `runtime/proot/`, retain their own upstream licenses and license files. See [AGENTS.md](AGENTS.md) for contributor and agent instructions.

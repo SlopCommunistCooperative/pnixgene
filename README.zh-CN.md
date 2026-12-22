@@ -113,4 +113,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 分数缩放能力取决于客户机客户端；旧式 X11 客户端仍可能只按整数或原生缩放绘制。
 - 从 LXC 镜像站下载 rootfs 与安装 Debian 软件包都需要网络连接。
 
-第三方源码及其许可证保存在 `third_party/`。贡献者与代理约定见 [AGENTS.md](AGENTS.md)。
+## 许可证
+
+Pnixgene 自有源码采用 [MIT + NO CLAUDE License（MITNC-1.0）](https://github.com/the-shop/mitnc)（`LicenseRef-MITNC-1.0`）授权，完整条款见 [LICENSE](LICENSE)。
+
+第三方组件（包括 `third_party/` 与 `runtime/proot/` 下的组件）继续遵循各自的上游许可证，并保留其原有许可证文件。贡献者与代理约定见 [AGENTS.md](AGENTS.md)。

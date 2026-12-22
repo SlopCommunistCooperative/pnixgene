@@ -495,6 +495,12 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(4.dp))
         Text(
+          text = stringResource(R.string.settings_about_license),
+          style = MaterialTheme.typography.bodySmall,
+          color = PnixColors.Muted,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
           text = stringResource(R.string.settings_about_oss),
           style = MaterialTheme.typography.bodySmall,
           color = PnixColors.Faint,
